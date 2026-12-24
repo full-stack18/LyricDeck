@@ -51,21 +51,25 @@
 
 ```bash
 # Clonar el repositorio
-git clone [https://github.com/full-stack18/lyricdeck.git](https://github.com/full-stack18/lyricdeck.git)
-cd lyricdeck
+git clone [https://github.com/full-stack18/LyricDeck.git](https://github.com/full-stack18/LyricDeck.git)
+cd LyricDeck
 
 # Instalar dependencias
 pnpm install
 
 # Levantar en desarrollo
 pnpm dev
+```
 
-Scripts disponibles
-Bash
+## Scripts disponibles
+
+```bash
 pnpm run test    # Ejecuta las pruebas unitarias con Vitest
 pnpm run lint    # Verifica reglas de código con oxlint
 pnpm run build   # Compila TypeScript y genera el build de producción
-Autor
-Juan Pedro Chaupin Sota (Jdev)
+```
 
-GitHub · Portafolio
+## Autor
+
+**Juan Pedro Chaupin Sota (Jdev)**  
+[GitHub](https://github.com/full-stack18) · [Portafolio](https://jdev-portafolio.vercel.app)
