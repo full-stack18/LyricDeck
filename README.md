@@ -7,8 +7,7 @@
     Reproductor de música con letras sincronizadas (<code>.lrc</code>) en tiempo real, estética <strong>VS Code Dark Modern</strong>, efecto <em>typewriter</em> a 60 fps y modo grabación <code>16:9</code> / <code>9:16</code>.
   </p>
 
-  <!-- Descomenta y reemplaza cuando lo despliegues -->
-  <!-- <p><a href="https://tu-demo.vercel.app"><strong>Ver demo en vivo</strong></a></p> -->
+  <p><a href="https://lyricdeck.vercel.app"><strong>Ver demo en vivo</strong></a></p>
 
   <p>
     <img src="https://img.shields.io/badge/React-20232A?style=flat-square&logo=react&logoColor=61DAFB" alt="React" />
@@ -24,20 +23,20 @@
 
 ## Estado del proyecto
 
-- **Frontend:** Completado con arquitectura modular en React + TypeScript y diseño adaptable (desktop y móvil).
-- **Integraciones client-side:** Búsqueda automática de letras sincronizadas con **LRCLIB** y portadas de álbum mediante **iTunes Search API** (sin backend ni API keys).
-- **Calidad y rendimiento:** `44/44` pruebas unitarias en verde con **Vitest**, `0` errores/warnings en **oxlint** y compilación limpia en Vite (`~383 ms`).
+- **Frontend:** Completado y desplegado en producción (100% *client-side*, sin backend ni API keys).
+- **Integraciones:** Búsqueda automática de letras sincronizadas con **LRCLIB**, portadas oficiales vía **iTunes Search API** y lectura local de metadatos **ID3** (`title`, `artist`, `album` y portada de respaldo).
+- **Calidad y rendimiento:** `83/83` pruebas unitarias en verde con **Vitest** (17 archivos), `0` errores/warnings en **oxlint** y compilación limpia en Vite (`~604 ms`).
 
 ## Características principales
 
-- **Modos IDE y Terminal:** Vista dividida estilo VS Code (`const lyrics = [...]` + consola `OUTPUT` / `TERMINAL` con historial interactivo) y modo Terminal independiente.
-- **9 temas del editor:** Incluye **Dark Modern**, **Matrix** (con lluvia sutil de caracteres en `canvas`), **One Dark Pro**, **Tokyo Night**, **Dracula**, **Catppuccin Mocha**, **Monokai Pro**, **GitHub Light** y **Solarized Light**, con persistencia en `localStorage`.
-- **Typewriter fluido a 60 fps:** Renderizado mediante `requestAnimationFrame` fuera del ciclo de render de React, sincronizado con audio real (`<audio>`) y respetando `prefers-reduced-motion`.
-- **Búsqueda y sincronización inteligente:**
-  - Carga automática de letras `.lrc` desde **LRCLIB** y portadas desde **iTunes Search API** puntuadas por coincidencia de título, artista y duración.
-  - Editor de sincronización con **Offset** persistente por canción (`±0.1s`, `±0.5s`, `±1s`, `±5s`) y botón **"Fijar línea 1 aquí"** para audios con intro larga.
-- **Visualizador y resplandor ambiental:** Onda fluida multicapa con **Web Audio API** en `<canvas>` HiDPI y *ambient glow* envolvente extraído del color dominante de la portada que pulsa suavemente con los graves.
-- **Modo Grabación y Pantalla Completa:** Marcos limpios en **`16:9`** y **`9:16`** con controles auto-ocultables, barra de progreso minimalista, `MarqueeText` inteligente para títulos largos y atajo `F` para pantalla completa.
+- **Modos IDE y Terminal interactiva:** Vista dividida estilo VS Code (`OUTPUT` / `TERMINAL` con letra sincronizada en vivo) y consola de comandos desplegable (`>_ Shell`) con `play`, `pause`, `toggle`, `theme`, `lang`, `offset`, `trad`, `clear` y `help`.
+- **9 temas y 5 lenguajes:** Temas **Dark Modern**, **Matrix** (lluvia en `canvas`), **One Dark Pro**, **Tokyo Night**, **Dracula**, **Catppuccin Mocha**, **Monokai Pro**, **GitHub Light** y **Solarized Light**. Sintaxis intercambiable entre **TypeScript**, **Python**, **Rust**, **C++** y **JSON**.
+- **Typewriter a 60 fps y cursores personalizables:** Renderizado con `requestAnimationFrame`, cursores seleccionables (**Bloque**, **Línea fina**, **Subrayado** y **Neón**) y respeto a `prefers-reduced-motion`.
+- **Pestañas de sesión y respaldo local:** Múltiples canciones abiertas tipo tabs con crossfade suave al cambiar, indicador de modificado (`●`), persistencia de letras/offset/traducciones en `localStorage` y **Exportar / Importar sesión** (`.lyricdeck.json`).
+- **Traducción en paralelo opcional:** Comentarios de traducción (`// ...` o `# ...`) activables desde el editor.
+- **Modo Grabación y 7 efectos de marco:** Marcos limpios en **`16:9`** y **`9:16`** con **Resplandor**, **Aurora**, **Borde Neón**, **Blur de portada**, **CRT / Scanlines**, **Partículas** reactivas a los graves y **Minimalista**.
+- **Poster PNG ("Share Lyric"):** Exporta tarjetas en alta resolución (`1080×1350` o `1200×675`) de 1 a 5 versos consecutivos en diseño **Clásico** o **Lateral**.
+- **Notificaciones estilo VS Code:** Toasts discretos para cambios de tema, offset, metadatos ID3, sesiones y descargas.
 
 ## Atajos de teclado
 
