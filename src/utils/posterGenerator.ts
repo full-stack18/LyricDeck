@@ -291,28 +291,34 @@ function computePosterMaxFontSize(
   hasContext: boolean,
   hasTranslation: boolean,
 ): number {
-  let multiplier: number
+  const formatCap = isPortrait ? 34 : 30
+  let targetSize: number
+
   if (count <= 1) {
     if (firstLength > 90) {
-      multiplier = isPortrait ? 1.16 : 1.12
+      targetSize = isPortrait
+        ? Math.min(28, initialFontSize)
+        : Math.min(24, initialFontSize)
     } else if (firstLength > 56) {
-      multiplier = isPortrait ? 1.38 : 1.32
+      targetSize = isPortrait
+        ? Math.min(31, initialFontSize + 2)
+        : Math.min(27, initialFontSize + 2)
     } else if (hasContext || hasTranslation) {
-      multiplier = isPortrait ? 1.56 : 1.52
+      targetSize = initialFontSize + 2
     } else {
-      multiplier = isPortrait ? 1.68 : 1.7
+      targetSize = initialFontSize + (isPortrait ? 3 : 4)
     }
   } else if (count === 2) {
-    multiplier = isPortrait ? 1.48 : 1.42
+    targetSize = initialFontSize + 2
   } else if (count === 3) {
-    multiplier = isPortrait ? 1.34 : 1.28
+    targetSize = initialFontSize
   } else if (count === 4) {
-    multiplier = isPortrait ? 1.22 : 1.16
+    targetSize = initialFontSize - (isPortrait ? 2 : 1)
   } else {
-    multiplier = isPortrait ? 1.14 : 1.1
+    targetSize = initialFontSize - (isPortrait ? 3 : 2)
   }
 
-  return Math.max(minFontSize, Math.round(initialFontSize * multiplier))
+  return Math.max(minFontSize, Math.min(formatCap, Math.round(targetSize)))
 }
 
 export function fitPosterCodeLayout(

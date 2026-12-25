@@ -298,14 +298,17 @@ describe('posterGenerator', () => {
       measureText: measure,
     })
 
-    expect(singlePortrait.codeFontSize).toBeGreaterThan(31)
+    expect(singlePortrait.codeFontSize).toBeGreaterThanOrEqual(28)
+    expect(singlePortrait.codeFontSize).toBeLessThanOrEqual(34)
     expect(singlePortrait.lineH / singlePortrait.codeFontSize).toBeGreaterThan(1.55)
     expect(singlePortrait.totalContentH).toBeLessThanOrEqual(892)
 
-    expect(singleLandscapeSplit.codeFontSize).toBeGreaterThan(23)
+    expect(singleLandscapeSplit.codeFontSize).toBeGreaterThanOrEqual(26)
+    expect(singleLandscapeSplit.codeFontSize).toBeLessThanOrEqual(30)
     expect(singleLandscapeSplit.totalContentH).toBeLessThanOrEqual(463)
 
-    expect(threeLinesPortrait.codeFontSize).toBeGreaterThan(31)
+    expect(threeLinesPortrait.codeFontSize).toBeGreaterThanOrEqual(28)
+    expect(threeLinesPortrait.codeFontSize).toBeLessThanOrEqual(34)
     expect(threeLinesPortrait.codeFontSize).toBeLessThan(singlePortrait.codeFontSize)
     expect(threeLinesPortrait.totalContentH).toBeLessThanOrEqual(892)
   })
