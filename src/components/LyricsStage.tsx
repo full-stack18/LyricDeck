@@ -1,12 +1,96 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
-import { FileCode2, Terminal } from 'lucide-react'
-import { getEditorTheme, type EditorTheme } from '../config/editorThemes'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+} from 'react'
+import {
+  Check,
+  ChevronUp,
+  Download,
+  FileCode2,
+  ImageDown,
+  Languages,
+  Terminal,
+  Upload,
+  X,
+} from 'lucide-react'
+import {
+  CURSOR_STYLES,
+  getCursorStyle,
+  type CursorStyle,
+  type CursorStyleId,
+} from '../config/cursorStyles'
+import {
+  EDITOR_LANGUAGES,
+  getEditorLanguage,
+  toSlugFilename,
+  type EditorLanguage,
+  type EditorLanguageId,
+  type LanguageToken,
+} from '../config/editorLanguages'
+import {
+  getEditorTheme,
+  type EditorTheme,
+  type EditorThemeId,
+} from '../config/editorThemes'
 import type { ParsedLrc } from '../utils/lrcParser'
+import {
+  getTabDisplayTitle,
+  getTabModifiedReasons,
+  type SessionTab,
+} from '../utils/sessionTabs'
+import {
+  executeTerminalCommand,
+  type TerminalLineKind,
+} from '../utils/terminalCommands'
+import { countValidTranslations } from '../utils/translations'
 import { getTypewriterState } from '../utils/typewriter'
 import { MatrixRainCanvas } from './MatrixRainCanvas'
 
 export type LyricsStageMode = 'ide' | 'terminal'
 type IdePanelTab = 'problems' | 'output' | 'terminal'
+
+interface TerminalEntry {
+  id: number
+  kind: TerminalLineKind
+  text: string
+}
+
+const SHOW_SHELL_STORAGE_KEY = 'lyricdeck-show-shell'
+
+function loadShowShell(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.localStorage.getItem(SHOW_SHELL_STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function saveShowShell(show: boolean): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(
+      SHOW_SHELL_STORAGE_KEY,
+      show ? 'true' : 'false',
+    )
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+const INITIAL_TERMINAL_ENTRIES: readonly TerminalEntry[] = [
+  {
+    id: 0,
+    kind: 'info',
+    text: 'Shell lista · Escribe "help" para ver comandos.',
+  },
+]
 
 export interface DemoClockState {
   startMs: number
@@ -26,6 +110,28 @@ export interface LyricsStageProps {
   onLineClick?: (time: number) => void
   fillHeight?: boolean
   editorTheme?: EditorTheme
+  onSelectEditorTheme?: (id: EditorThemeId) => void
+  editorLanguage?: EditorLanguage
+  onSelectLanguage?: (id: EditorLanguageId) => void
+  cursorStyle?: CursorStyle
+  onSelectCursorStyle?: (id: CursorStyleId) => void
+  translations?: readonly string[]
+  showTranslation?: boolean
+  onToggleShowTranslation?: () => void
+  onSetShowTranslation?: (show: boolean) => void
+  onOpenTranslationEditor?: () => void
+  onPlay?: () => boolean | void
+  onPause?: () => boolean | void
+  onTogglePlay?: () => boolean | void
+  onSetSyncOffset?: (offset: number) => void
+  onOpenPoster?: () => void
+  onExportSession?: () => void
+  onImportSessionFile?: (file: File) => void
+  tabs?: readonly SessionTab[]
+  activeTabId?: string
+  onSelectTab?: (tabId: string) => void
+  onCloseTab?: (tabId: string) => void
+  compactChrome?: boolean
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -54,15 +160,27 @@ function formatLineTime(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
 }
 
-function toSlugFilename(title?: string): string {
-  if (!title?.trim()) return 'cancion.ts'
-  const slug = title
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-  return slug ? `${slug}.ts` : 'cancion.ts'
+function getTokenStyle(kind: LanguageToken['kind']): CSSProperties | undefined {
+  switch (kind) {
+    case 'keyword':
+      return { color: 'var(--editor-keyword)', fontWeight: 500 }
+    case 'identifier':
+      return { color: 'var(--editor-identifier)' }
+    case 'operator':
+      return { color: 'var(--editor-operator)' }
+    case 'bracket':
+      return { color: 'var(--editor-bracket)' }
+    default:
+      return undefined
+  }
+}
+
+function renderTokens(tokens: readonly LanguageToken[]) {
+  return tokens.map((token, idx) => (
+    <span key={`${idx}-${token.text}`} style={getTokenStyle(token.kind)}>
+      {token.text}
+    </span>
+  ))
 }
 
 function MacWindowDots() {
@@ -71,6 +189,173 @@ function MacWindowDots() {
       <span className="window-dot h-2.5 w-2.5 rounded-full bg-[#ff5f57]/75 ring-1 ring-inset ring-rose-600/20 group-hover/window:bg-[#ff5f57] dark:bg-[#ff5f57]/55 dark:ring-rose-300/15 dark:group-hover/window:bg-[#ff5f57]" />
       <span className="window-dot h-2.5 w-2.5 rounded-full bg-[#febc2e]/80 ring-1 ring-inset ring-amber-600/20 group-hover/window:bg-[#febc2e] dark:bg-[#febc2e]/55 dark:ring-amber-300/15 dark:group-hover/window:bg-[#febc2e]" />
       <span className="window-dot h-2.5 w-2.5 rounded-full bg-[#28c840]/75 ring-1 ring-inset ring-emerald-600/20 group-hover/window:bg-[#28c840] dark:bg-[#28c840]/55 dark:ring-emerald-300/15 dark:group-hover/window:bg-[#28c840]" />
+    </div>
+  )
+}
+
+interface StatusBarPickerOption<T extends string> {
+  id: T
+  label: string
+  meta?: string
+  prefix?: string
+}
+
+interface StatusBarPickerProps<T extends string> {
+  label: string
+  ariaLabel: string
+  options: readonly StatusBarPickerOption<T>[]
+  selectedId: T
+  triggerContent: React.ReactNode
+  onSelect: (id: T) => void
+  align?: 'left' | 'right'
+}
+
+function StatusBarPicker<T extends string>({
+  label,
+  ariaLabel,
+  options,
+  selectedId,
+  triggerContent,
+  onSelect,
+  align = 'left',
+}: StatusBarPickerProps<T>) {
+  const [isOpen, setIsOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    if (!isOpen) return
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        containerRef.current &&
+        event.target instanceof Node &&
+        !containerRef.current.contains(event.target)
+      ) {
+        setIsOpen(false)
+      }
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setIsOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      window.removeEventListener('keydown', handleKeyDown, true)
+    }
+  }, [isOpen])
+
+  return (
+    <div ref={containerRef} className="relative shrink-0">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-label={ariaLabel}
+        title={ariaLabel}
+        className="editor-control-focus inline-flex h-5 cursor-pointer items-center gap-1 rounded px-1.5 text-[10.5px] transition-colors duration-150 ease-[var(--ease-out)] hover:bg-black/8 dark:hover:bg-white/10"
+        style={{ color: 'var(--editor-text-secondary)' }}
+      >
+        {triggerContent}
+        <ChevronUp
+          className={[
+            'h-3 w-3 shrink-0 transition-transform duration-150 ease-[var(--ease-out)]',
+            isOpen ? 'rotate-180' : 'rotate-0',
+          ].join(' ')}
+          style={{ color: 'var(--editor-text-muted)' }}
+          aria-hidden="true"
+        />
+      </button>
+
+      {isOpen && (
+        <div
+          style={{
+            backgroundColor: 'var(--editor-panel-bg)',
+            borderColor: 'var(--editor-border)',
+            color: 'var(--editor-text)',
+            transformOrigin: align === 'right' ? 'bottom right' : 'bottom left',
+          }}
+          className={[
+            'absolute bottom-full z-40 mb-1.5 min-w-[10.5rem] overflow-hidden rounded-xl border p-1 shadow-[0_14px_34px_-12px_rgba(0,0,0,0.45)] backdrop-blur-md',
+            align === 'right' ? 'right-0' : 'left-0',
+          ].join(' ')}
+        >
+          <div
+            className="px-2 pt-1 pb-1 text-[9.5px] font-semibold tracking-[0.06em] uppercase"
+            style={{ color: 'var(--editor-text-muted)' }}
+          >
+            {label}
+          </div>
+          <ul role="listbox" aria-label={label} className="space-y-0.5">
+            {options.map((option) => {
+              const selected = option.id === selectedId
+              return (
+                <li key={option.id} role="none">
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    onClick={() => {
+                      onSelect(option.id)
+                      setIsOpen(false)
+                      triggerRef.current?.focus()
+                    }}
+                    className="editor-control-focus flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] transition-colors duration-120 hover:bg-black/6 dark:hover:bg-white/8"
+                    style={{
+                      backgroundColor: selected
+                        ? 'var(--editor-active-row-bg)'
+                        : undefined,
+                      color: selected
+                        ? 'var(--editor-tab-active-fg)'
+                        : 'var(--editor-text-secondary)',
+                    }}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      {option.prefix && (
+                        <span
+                          aria-hidden="true"
+                          className="w-3 shrink-0 text-center font-bold"
+                          style={{ color: 'var(--editor-cursor)' }}
+                        >
+                          {option.prefix}
+                        </span>
+                      )}
+                      <span className="truncate font-medium">{option.label}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {option.meta && (
+                        <span
+                          className="text-[10px]"
+                          style={{ color: 'var(--editor-text-muted)' }}
+                        >
+                          {option.meta}
+                        </span>
+                      )}
+                      {selected && (
+                        <Check
+                          className="h-3 w-3 shrink-0"
+                          style={{ color: 'var(--editor-tab-accent)' }}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }
@@ -87,6 +372,7 @@ interface LiveTypedLineProps {
   audioRef?: RefObject<HTMLAudioElement | null>
   demoClockRef?: RefObject<DemoClockState | null>
   showCursor?: boolean
+  cursorClassName: string
 }
 
 function LiveTypedLine({
@@ -101,6 +387,7 @@ function LiveTypedLine({
   audioRef,
   demoClockRef,
   showCursor = true,
+  cursorClassName,
 }: LiveTypedLineProps) {
   const visibleSpanRef = useRef<HTMLSpanElement | null>(null)
   const currentTimeRef = useRef(currentTime)
@@ -217,7 +504,7 @@ function LiveTypedLine({
       <span className="sr-only">{fullText}</span>
       <span aria-hidden="true">
         <span ref={visibleSpanRef}>{initialVisibleText}</span>
-        {showCursor && <span className="terminal-cursor" />}
+        {showCursor && <span className={cursorClassName} />}
       </span>
     </>
   )
@@ -236,24 +523,72 @@ export function LyricsStage({
   onLineClick,
   fillHeight = false,
   editorTheme,
+  onSelectEditorTheme,
+  editorLanguage,
+  onSelectLanguage,
+  cursorStyle,
+  onSelectCursorStyle,
+  translations = [],
+  showTranslation = false,
+  onToggleShowTranslation,
+  onSetShowTranslation,
+  onOpenTranslationEditor,
+  onPlay,
+  onPause,
+  onTogglePlay,
+  onSetSyncOffset,
+  onOpenPoster,
+  onExportSession,
+  onImportSessionFile,
+  tabs,
+  activeTabId,
+  onSelectTab,
+  onCloseTab,
+  compactChrome = false,
 }: LyricsStageProps) {
   const activeTheme = editorTheme ?? getEditorTheme('dark-modern', 'dark')
+  const activeLanguage = editorLanguage ?? getEditorLanguage('typescript')
+  const activeCursor = cursorStyle ?? getCursorStyle('block')
   const themeStyle = activeTheme.cssVars as unknown as CSSProperties
   const showMatrixRain = Boolean(activeTheme.hasRainEffect)
 
   const editorContainerRef = useRef<HTMLDivElement | null>(null)
   const outputContainerRef = useRef<HTMLDivElement | null>(null)
   const activeEditorLineRef = useRef<HTMLButtonElement | null>(null)
+  const activeTabBtnRef = useRef<HTMLDivElement | null>(null)
+  const terminalInputRef = useRef<HTMLInputElement | null>(null)
+  const shellLogRef = useRef<HTMLDivElement | null>(null)
+  const shouldFocusShellRef = useRef(false)
+  const sessionImportInputRef = useRef<HTMLInputElement | null>(null)
+  const terminalEntryIdRef = useRef(1)
+  const commandDraftRef = useRef('')
   const prefersReducedMotion = usePrefersReducedMotion()
   const [panelTab, setPanelTab] = useState<IdePanelTab>('output')
+  const [showShell, setShowShell] = useState<boolean>(loadShowShell)
+  const [terminalEntries, setTerminalEntries] = useState<TerminalEntry[]>(() => [
+    ...INITIAL_TERMINAL_ENTRIES,
+  ])
+  const [terminalInput, setTerminalInput] = useState('')
+  const [commandHistory, setCommandHistory] = useState<string[]>([])
+  const [historyIndex, setHistoryIndex] = useState<number | null>(null)
 
-  const filename = toSlugFilename(lyrics.title)
-  const displayTitle = lyrics.title?.trim() || filename.replace(/\.ts$/, '')
+  const updateShowShell = (next: boolean) => {
+    setShowShell(next)
+    saveShowShell(next)
+  }
+
+  const filename = toSlugFilename(lyrics.title, activeLanguage.extension)
+  const displayTitle =
+    lyrics.title?.trim() || filename.slice(0, -activeLanguage.extension.length)
   const hasLines = lyrics.lines.length > 0
   const activeLine = activeIndex >= 0 ? lyrics.lines[activeIndex] : undefined
   const nextLine = activeIndex >= 0 ? lyrics.lines[activeIndex + 1] : undefined
   const totalEditorLines = lyrics.lines.length + 2
   const lineCounterWidth = Math.max(2, String(totalEditorLines).length)
+  const validTranslationCount = useMemo(
+    () => countValidTranslations(translations),
+    [translations],
+  )
 
   const pastLines = useMemo(() => {
     if (activeIndex <= 0) return []
@@ -286,30 +621,564 @@ export function LyricsStage({
     if (!container) return
     if (mode === 'ide' && panelTab !== 'output' && panelTab !== 'terminal') return
 
+    const maxScrollTop = container.scrollHeight - container.clientHeight
+    if (maxScrollTop <= 1) return
+
     container.scrollTo({
-      top: container.scrollHeight,
+      top: maxScrollTop,
       behavior: prefersReducedMotion ? 'auto' : 'smooth',
     })
-  }, [activeIndex, mode, panelTab, prefersReducedMotion])
+  }, [activeIndex, mode, panelTab, prefersReducedMotion, showShell])
+
+  useEffect(() => {
+    if (mode !== 'ide' || panelTab !== 'terminal' || compactChrome || !showShell) {
+      return
+    }
+    const logContainer = shellLogRef.current
+    if (logContainer) {
+      logContainer.scrollTop = logContainer.scrollHeight
+    }
+    if (shouldFocusShellRef.current) {
+      shouldFocusShellRef.current = false
+      terminalInputRef.current?.focus()
+    }
+  }, [compactChrome, mode, panelTab, showShell, terminalEntries])
+
+  const handleImportFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (file && onImportSessionFile) {
+      onImportSessionFile(file)
+    }
+  }
+
+  const runTerminalCommand = (raw: string) => {
+    const trimmed = raw.trim()
+    setTerminalInput('')
+    setHistoryIndex(null)
+    commandDraftRef.current = ''
+
+    if (!trimmed) return
+
+    setCommandHistory((prev) =>
+      prev[prev.length - 1] === trimmed ? prev : [...prev.slice(-49), trimmed],
+    )
+
+    const result = executeTerminalCommand(trimmed, {
+      isPlaying,
+      syncOffset,
+      showTranslation,
+      activeThemeId: activeTheme.id,
+      activeLanguageId: activeLanguage.id,
+      onPlay,
+      onPause,
+      onTogglePlay,
+      onSetTheme: onSelectEditorTheme,
+      onSetLanguage: onSelectLanguage,
+      onSetOffset: onSetSyncOffset,
+      onSetShowTranslation,
+    })
+
+    if (result.clear) {
+      setTerminalEntries([])
+      return
+    }
+
+    const commandEntry: TerminalEntry = {
+      id: terminalEntryIdRef.current++,
+      kind: 'command',
+      text: trimmed,
+    }
+    const outputEntries: TerminalEntry[] = result.outputs.map((output) => ({
+      id: terminalEntryIdRef.current++,
+      kind: output.kind,
+      text: output.text,
+    }))
+
+    setTerminalEntries((prev) => [...prev.slice(-140), commandEntry, ...outputEntries])
+  }
+
+  const handleTerminalKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    event.stopPropagation()
+    event.nativeEvent.stopPropagation()
+
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      runTerminalCommand(terminalInput)
+      return
+    }
+
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (commandHistory.length === 0) return
+      if (historyIndex === null) {
+        commandDraftRef.current = terminalInput
+        const nextIdx = commandHistory.length - 1
+        setHistoryIndex(nextIdx)
+        setTerminalInput(commandHistory[nextIdx] ?? '')
+      } else if (historyIndex > 0) {
+        const nextIdx = historyIndex - 1
+        setHistoryIndex(nextIdx)
+        setTerminalInput(commandHistory[nextIdx] ?? '')
+      }
+      return
+    }
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      if (historyIndex === null) return
+      if (historyIndex < commandHistory.length - 1) {
+        const nextIdx = historyIndex + 1
+        setHistoryIndex(nextIdx)
+        setTerminalInput(commandHistory[nextIdx] ?? '')
+      } else {
+        setHistoryIndex(null)
+        setTerminalInput(commandDraftRef.current)
+      }
+      return
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.currentTarget.blur()
+    }
+  }
+
+  const getTerminalLineColor = (kind: TerminalLineKind): string => {
+    switch (kind) {
+      case 'success':
+        return 'var(--editor-output-status)'
+      case 'warning':
+        return '#f59e0b'
+      case 'error':
+        return '#f87171'
+      case 'command':
+        return 'var(--editor-output-active)'
+      default:
+        return 'var(--editor-text-secondary)'
+    }
+  }
+
+  const renderHeaderActions = () => {
+    if (compactChrome || (!onOpenPoster && !onExportSession && !onImportSessionFile)) {
+      return null
+    }
+
+    return (
+      <div
+        className="mono-code flex shrink-0 items-center gap-1 border-l px-2 sm:px-2.5"
+        style={{ borderColor: 'var(--editor-border-subtle)' }}
+      >
+        {onImportSessionFile && (
+          <input
+            ref={sessionImportInputRef}
+            type="file"
+            accept=".json,.lyricdeck.json,application/json"
+            onChange={handleImportFileChange}
+            className="sr-only"
+            tabIndex={-1}
+            aria-label="Importar archivo de sesión LyricDeck"
+          />
+        )}
+
+        {onOpenPoster && (
+          <button
+            type="button"
+            onClick={onOpenPoster}
+            aria-label="Crear poster PNG para compartir"
+            title="Poster PNG · Share Lyric"
+            className="editor-control-focus inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[10.5px] font-medium transition-[background-color,color,transform] duration-140 ease-[var(--ease-out)] hover:bg-black/8 active:scale-[0.95] dark:hover:bg-white/10"
+            style={{ color: 'var(--editor-text-secondary)' }}
+          >
+            <ImageDown
+              className="h-3.5 w-3.5 shrink-0"
+              style={{ color: 'var(--editor-output-prompt)' }}
+              aria-hidden="true"
+            />
+            <span className="hidden sm:inline">Poster</span>
+          </button>
+        )}
+
+        {onExportSession && (
+          <button
+            type="button"
+            onClick={onExportSession}
+            aria-label="Exportar sesión (.lyricdeck.json)"
+            title="Exportar sesión (.lyricdeck.json)"
+            className="editor-control-focus inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[10.5px] font-medium transition-[background-color,color,transform] duration-140 ease-[var(--ease-out)] hover:bg-black/8 active:scale-[0.95] dark:hover:bg-white/10"
+            style={{ color: 'var(--editor-text-muted)' }}
+          >
+            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden xl:inline">Exportar</span>
+          </button>
+        )}
+
+        {onImportSessionFile && (
+          <button
+            type="button"
+            onClick={() => sessionImportInputRef.current?.click()}
+            aria-label="Importar sesión (.lyricdeck.json)"
+            title="Importar sesión (.lyricdeck.json)"
+            className="editor-control-focus inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[10.5px] font-medium transition-[background-color,color,transform] duration-140 ease-[var(--ease-out)] hover:bg-black/8 active:scale-[0.95] dark:hover:bg-white/10"
+            style={{ color: 'var(--editor-text-muted)' }}
+          >
+            <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden xl:inline">Importar</span>
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  const getTerminalBorderColor = (kind: TerminalLineKind): string => {
+    switch (kind) {
+      case 'success':
+        return 'color-mix(in srgb, var(--editor-output-status) 48%, transparent)'
+      case 'warning':
+        return 'rgba(245, 158, 11, 0.45)'
+      case 'error':
+        return 'rgba(248, 113, 113, 0.48)'
+      default:
+        return 'var(--editor-border-subtle)'
+    }
+  }
+
+  const renderShellDock = () => (
+    <div
+      className="mono-code flex shrink-0 flex-col border-t px-3.5 pt-2 pb-1 text-[11.5px] leading-[1.45] sm:px-4"
+      style={{
+        backgroundColor: 'var(--editor-bg)',
+        borderColor: 'var(--editor-border)',
+      }}
+      onClick={(event) => {
+        const target = event.target instanceof HTMLElement ? event.target : null
+        if (target?.closest('button')) return
+        const selection = window.getSelection?.()?.toString()
+        if (!selection) {
+          terminalInputRef.current?.focus()
+        }
+      }}
+    >
+      <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
+        <span
+          className="inline-flex items-center gap-1.5 text-[10px] font-medium tracking-[0.06em] uppercase select-none"
+          style={{ color: 'var(--editor-text-muted)' }}
+        >
+          <span
+            aria-hidden="true"
+            className="font-semibold"
+            style={{ color: 'var(--editor-output-prompt)' }}
+          >
+            &gt;_
+          </span>
+          <span>Shell</span>
+        </span>
+
+        <button
+          type="button"
+          onClick={() => {
+            shouldFocusShellRef.current = false
+            updateShowShell(false)
+          }}
+          aria-label="Ocultar consola de comandos"
+          title="Ocultar shell"
+          className="editor-control-focus inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded opacity-65 transition-[background-color,color,opacity,transform] duration-140 ease-[var(--ease-out)] hover:bg-black/10 hover:opacity-100 active:scale-[0.92] dark:hover:bg-white/12"
+          style={{ color: 'var(--editor-text-muted)' }}
+        >
+          <X className="h-3 w-3" aria-hidden="true" />
+        </button>
+      </div>
+
+      {terminalEntries.length > 0 && (
+        <div
+          ref={shellLogRef}
+          className="lyrics-scroll mb-1.5 max-h-[4.75rem] space-y-1 overflow-y-auto pr-1"
+        >
+          {terminalEntries.map((entry) =>
+            entry.kind === 'command' ? (
+              <div
+                key={entry.id}
+                className="flex items-start gap-1.5 text-[11.5px] leading-[1.4]"
+              >
+                <span
+                  className="shrink-0 font-semibold select-none"
+                  style={{ color: 'var(--editor-output-prompt)' }}
+                >
+                  lyricdeck&gt;
+                </span>
+                <span
+                  className="min-w-0 break-words"
+                  style={{ color: 'var(--editor-output-active)' }}
+                >
+                  {entry.text}
+                </span>
+              </div>
+            ) : (
+              <pre
+                key={entry.id}
+                className="mono-code m-0 border-l-2 py-0.5 pl-2 whitespace-pre-wrap break-words text-[11px] leading-[1.42]"
+                style={{
+                  color: getTerminalLineColor(entry.kind),
+                  borderColor: getTerminalBorderColor(entry.kind),
+                }}
+              >
+                {entry.text}
+              </pre>
+            ),
+          )}
+        </div>
+      )}
+
+      <div className="flex shrink-0 cursor-text items-center gap-1.5 py-0.5">
+        <label
+          htmlFor="lyricdeck-terminal-input"
+          className="shrink-0 font-semibold select-none"
+          style={{ color: 'var(--editor-output-prompt)' }}
+        >
+          lyricdeck&gt;
+        </label>
+        <input
+          ref={terminalInputRef}
+          id="lyricdeck-terminal-input"
+          type="text"
+          value={terminalInput}
+          onChange={(event) => setTerminalInput(event.currentTarget.value)}
+          onKeyDown={handleTerminalKeyDown}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          placeholder="help"
+          aria-label="Consola interactiva de LyricDeck"
+          className="mono-code min-w-0 flex-1 bg-transparent text-[11.5px] outline-none placeholder:opacity-40"
+          style={{
+            color: 'var(--editor-output-active)',
+            caretColor: 'var(--editor-cursor)',
+          }}
+        />
+      </div>
+    </div>
+  )
+
+  useEffect(() => {
+    activeTabBtnRef.current?.scrollIntoView({
+      inline: 'nearest',
+      block: 'nearest',
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    })
+  }, [activeTabId, prefersReducedMotion])
+
+  const languageOptions = useMemo(
+    () =>
+      EDITOR_LANGUAGES.map((lang) => ({
+        id: lang.id,
+        label: lang.name,
+        meta: lang.extension,
+      })),
+    [],
+  )
+
+  const cursorOptions = useMemo(
+    () =>
+      CURSOR_STYLES.map((style) => ({
+        id: style.id,
+        label: style.name,
+        prefix: style.glyph,
+      })),
+    [],
+  )
+
+  const renderStatusBar = () => (
+    <footer
+      className="mono-code flex h-7 shrink-0 items-center justify-between gap-2 border-t px-2.5 text-[10.5px] sm:px-3.5"
+      style={{
+        backgroundColor: 'var(--editor-header-bg)',
+        borderColor: 'var(--editor-border)',
+        color: 'var(--editor-text-muted)',
+      }}
+    >
+      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
+        {compactChrome || !onSelectLanguage ? (
+          <span
+            className="inline-flex shrink-0 items-center gap-1.5"
+            style={{ color: 'var(--editor-text-secondary)' }}
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full transition-colors duration-200"
+              style={{
+                backgroundColor: activeLine
+                  ? 'var(--editor-output-prompt)'
+                  : 'var(--editor-line-num-past)',
+              }}
+              aria-hidden="true"
+            />
+            <span>{activeLanguage.name}</span>
+          </span>
+        ) : (
+          <StatusBarPicker
+            label="Lenguaje del editor"
+            ariaLabel={`Lenguaje del editor: ${activeLanguage.name}`}
+            options={languageOptions}
+            selectedId={activeLanguage.id}
+            onSelect={onSelectLanguage}
+            align="left"
+            triggerContent={
+              <>
+                <span
+                  className="h-1.5 w-1.5 rounded-full transition-colors duration-200"
+                  style={{
+                    backgroundColor: activeLine
+                      ? 'var(--editor-output-prompt)'
+                      : 'var(--editor-line-num-past)',
+                  }}
+                  aria-hidden="true"
+                />
+                <span>{activeLanguage.name}</span>
+              </>
+            }
+          />
+        )}
+
+        {!compactChrome && onSelectCursorStyle && (
+          <StatusBarPicker
+            label="Cursor del typewriter"
+            ariaLabel={`Estilo de cursor: ${activeCursor.name}`}
+            options={cursorOptions}
+            selectedId={activeCursor.id}
+            onSelect={onSelectCursorStyle}
+            align="left"
+            triggerContent={
+              <>
+                <span
+                  aria-hidden="true"
+                  className="font-bold"
+                  style={{ color: 'var(--editor-cursor)' }}
+                >
+                  {activeCursor.glyph}
+                </span>
+                <span className="hidden sm:inline">{activeCursor.name}</span>
+              </>
+            }
+          />
+        )}
+
+        {!compactChrome && onToggleShowTranslation && (
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={onToggleShowTranslation}
+              aria-pressed={showTranslation}
+              title={
+                showTranslation
+                  ? `Ocultar traducción (${activeLanguage.commentPrefix})`
+                  : `Mostrar traducción (${activeLanguage.commentPrefix})`
+              }
+              className="editor-control-focus inline-flex h-5 cursor-pointer items-center gap-1 rounded px-1.5 text-[10.5px] transition-colors duration-150 ease-[var(--ease-out)] hover:bg-black/8 dark:hover:bg-white/10"
+              style={{
+                backgroundColor: showTranslation
+                  ? 'var(--editor-badge-bg)'
+                  : undefined,
+                color: showTranslation
+                  ? 'var(--editor-badge-fg)'
+                  : 'var(--editor-text-muted)',
+              }}
+            >
+              <span aria-hidden="true" className="font-semibold">
+                {activeLanguage.commentPrefix}
+              </span>
+              <span className="hidden md:inline">Trad.</span>
+            </button>
+
+            {onOpenTranslationEditor && (
+              <button
+                type="button"
+                onClick={onOpenTranslationEditor}
+                aria-label="Cargar o editar traducción"
+                title={
+                  validTranslationCount > 0
+                    ? `Editar traducción (${validTranslationCount} líneas)`
+                    : 'Cargar o pegar traducción'
+                }
+                className="editor-control-focus inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded transition-colors duration-150 ease-[var(--ease-out)] hover:bg-black/8 dark:hover:bg-white/10"
+                style={{
+                  color:
+                    validTranslationCount > 0
+                      ? 'var(--editor-output-prompt)'
+                      : 'var(--editor-text-muted)',
+                }}
+              >
+                <Languages className="h-3 w-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+
+        <span
+          className="hidden lg:inline"
+          style={{ color: 'var(--editor-line-num)' }}
+        >
+          UTF-8
+        </span>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2.5 tabular-nums sm:gap-3">
+        {Math.abs(syncOffset) >= 0.05 && (
+          <span
+            title="Desfase de sincronización activo"
+            className="rounded px-1.5 py-0.5 text-[10px] font-medium"
+            style={{
+              backgroundColor: 'var(--editor-badge-bg)',
+              color: 'var(--editor-badge-fg)',
+            }}
+          >
+            {syncOffset > 0
+              ? `+${syncOffset.toFixed(1)}s`
+              : `${syncOffset.toFixed(1)}s`}
+          </span>
+        )}
+        {mode === 'ide' && (
+          <span>
+            Ln{' '}
+            {String(activeIndex >= 0 ? activeIndex + 2 : 1).padStart(
+              lineCounterWidth,
+              '0',
+            )}{' '}
+            / {String(totalEditorLines).padStart(lineCounterWidth, '0')}
+          </span>
+        )}
+        {activeLine && (
+          <span
+            className="hidden font-medium sm:inline"
+            style={{ color: 'var(--editor-output-prompt)' }}
+          >
+            {formatLineTime(activeLine.time)}
+          </span>
+        )}
+      </div>
+    </footer>
+  )
 
   const renderHistoryList = (compact: boolean) => {
     if (pastLines.length === 0) return null
     return (
-      <ul className={compact ? 'space-y-0.5 pt-0.5' : 'space-y-1 pt-1'} role="list">
+      <ul
+        className={compact ? 'space-y-0.5 pt-0.5' : 'space-y-1 pt-1'}
+        role="list"
+      >
         {pastLines.map((line, index) => (
           <li key={`${line.time}-${index}`}>
             <button
               type="button"
               onClick={() => onLineClick?.(line.time)}
               className={[
-                'editor-history-btn editor-control-focus group flex w-full items-baseline gap-2.5 py-0.5 text-left transition-colors duration-150 ease-[var(--ease-out)]',
+                'editor-history-btn editor-control-focus group flex w-full items-start gap-2.5 py-0.5 text-left transition-colors duration-150 ease-[var(--ease-out)]',
                 onLineClick ? 'cursor-pointer' : 'cursor-default',
               ].join(' ')}
               style={{ color: 'var(--editor-output-text)' }}
             >
               <span
                 aria-hidden="true"
-                className="editor-history-dot w-3 shrink-0 select-none text-[11px] transition-colors"
+                className="editor-history-dot mt-[0.15em] w-3 shrink-0 select-none text-[11px] transition-colors"
                 style={{ color: 'var(--editor-line-num-past)' }}
               >
                 ·
@@ -322,43 +1191,37 @@ export function LyricsStage({
     )
   }
 
-  const renderOutputFeed = (compact: boolean, variant: 'output' | 'terminal' = 'output') => {
+  const renderOutputFeed = (compact: boolean) => {
     if (!hasLines) {
       return (
-        <p className="py-4 text-xs" style={{ color: 'var(--editor-text-muted)' }}>
+        <p className="py-2 text-xs" style={{ color: 'var(--editor-text-muted)' }}>
           No hay líneas sincronizadas disponibles.
         </p>
       )
     }
 
     return (
-      <div className={compact ? 'space-y-1.5 text-[12.5px] leading-[1.6]' : 'space-y-2 text-[13.5px] leading-[1.65] sm:text-[14.5px]'}>
-        {variant === 'terminal' ? (
-          <p
-            className="flex flex-wrap items-center gap-x-1.5 text-[11.5px]"
-            style={{ color: 'var(--editor-text-muted)' }}
+      <div
+        className={
+          compact
+            ? 'space-y-1.5 text-[12.5px] leading-[1.6]'
+            : 'space-y-2 text-[13.5px] leading-[1.65] sm:text-[14.5px]'
+        }
+      >
+        <p
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px]"
+          style={{ color: 'var(--editor-text-muted)' }}
+        >
+          <span
+            className="font-semibold"
+            style={{ color: 'var(--editor-output-status)' }}
           >
-            <span className="font-semibold" style={{ color: 'var(--editor-output-prompt)' }}>
-              ~/lyricdeck
-            </span>
-            <span style={{ color: 'var(--editor-output-status)' }}>$</span>
-            <span style={{ color: 'var(--editor-text-secondary)' }}>
-              lyricdeck --watch {filename}
-            </span>
-          </p>
-        ) : (
-          <p
-            className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px]"
-            style={{ color: 'var(--editor-text-muted)' }}
-          >
-            <span className="font-semibold" style={{ color: 'var(--editor-output-status)' }}>
-              [Running]
-            </span>
-            <span style={{ color: 'var(--editor-text-secondary)' }}>
-              lyricdeck --play &quot;{displayTitle}&quot;
-            </span>
-          </p>
-        )}
+            [Running]
+          </span>
+          <span style={{ color: 'var(--editor-text-secondary)' }}>
+            lyricdeck --play &quot;{displayTitle}&quot;
+          </span>
+        </p>
 
         {renderHistoryList(compact)}
 
@@ -366,34 +1229,39 @@ export function LyricsStage({
           <div
             aria-current="true"
             className={[
-              'flex w-full items-baseline gap-2.5 pt-0.5 font-semibold',
-              compact ? 'text-[13.5px] leading-[1.58] sm:text-[14.5px]' : 'text-[16px] leading-[1.55] sm:text-[18.5px]',
+              'flex w-full items-start gap-2.5 pt-0.5 font-semibold',
+              compact
+                ? 'text-[13.5px] leading-[1.58] sm:text-[14.5px]'
+                : 'text-[16px] leading-[1.55] sm:text-[18.5px]',
             ].join(' ')}
             style={{ color: 'var(--editor-output-active)' }}
           >
             <span
               aria-hidden="true"
-              className="w-3 shrink-0 select-none text-xs font-bold"
+              className="mt-[0.22em] w-3 shrink-0 select-none text-xs font-bold"
               style={{ color: 'var(--editor-output-prompt)' }}
             >
               &gt;
             </span>
-            <span className="lyric-active-glow min-w-0 flex-1 tracking-[0.005em]">
-              <LiveTypedLine
-                key={`${activeIndex}-${activeLine.time}-${activeLine.text}`}
-                fullText={activeLine.text}
-                lineStart={activeLine.time}
-                nextLineStart={nextLine?.time}
-                currentTime={currentTime}
-                syncOffset={syncOffset}
-                isPlaying={isPlaying}
-                isDemo={isDemo}
-                prefersReducedMotion={prefersReducedMotion}
-                audioRef={audioRef}
-                demoClockRef={demoClockRef}
-                showCursor
-              />
-            </span>
+            <div className="min-w-0 flex-1">
+              <span className="lyric-active-glow block tracking-[0.005em]">
+                <LiveTypedLine
+                  key={`${activeIndex}-${activeLine.time}-${activeLine.text}`}
+                  fullText={activeLine.text}
+                  lineStart={activeLine.time}
+                  nextLineStart={nextLine?.time}
+                  currentTime={currentTime}
+                  syncOffset={syncOffset}
+                  isPlaying={isPlaying}
+                  isDemo={isDemo}
+                  prefersReducedMotion={prefersReducedMotion}
+                  audioRef={audioRef}
+                  demoClockRef={demoClockRef}
+                  showCursor
+                  cursorClassName={activeCursor.className}
+                />
+              </span>
+            </div>
           </div>
         ) : (
           <div
@@ -408,11 +1276,143 @@ export function LyricsStage({
               &gt;
             </span>
             <span className="text-[12.5px]">
-              {variant === 'terminal' ? 'listo' : 'Esperando primera línea...'}
-              <span aria-hidden="true" className="terminal-cursor" />
+              Esperando primera línea...
+              <span aria-hidden="true" className={activeCursor.className} />
             </span>
           </div>
         )}
+      </div>
+    )
+  }
+
+  const renderTabsStrip = () => {
+    const showMultipleTabs = !compactChrome && tabs && tabs.length > 0 && onSelectTab
+
+    if (!showMultipleTabs) {
+      return (
+        <div
+          className="mono-code relative -mb-px flex min-w-0 items-center gap-2 border-t-2 border-r border-b border-l px-3.5 py-2 text-[12px] sm:px-4"
+          style={{
+            backgroundColor: 'var(--editor-tab-active-bg)',
+            color: 'var(--editor-tab-active-fg)',
+            borderTopColor: 'var(--editor-tab-accent)',
+            borderRightColor: 'var(--editor-border)',
+            borderLeftColor: 'var(--editor-border-subtle)',
+            borderBottomColor: 'var(--editor-tab-active-bg)',
+          }}
+        >
+          <FileCode2
+            className="h-3.5 w-3.5 shrink-0"
+            style={{ color: 'var(--editor-tab-accent)' }}
+            aria-hidden="true"
+          />
+          <span className="truncate font-medium tracking-[0.005em]">
+            {filename}
+          </span>
+        </div>
+      )
+    }
+
+    return (
+      <div
+        role="tablist"
+        aria-label="Pestañas de canciones en sesión"
+        className="no-scrollbar flex min-w-0 flex-1 items-stretch overflow-x-auto"
+      >
+        {tabs.map((tab) => {
+          const isSelected = tab.id === activeTabId
+          const tabTitle = getTabDisplayTitle(tab)
+          const tabFilename = toSlugFilename(tabTitle, activeLanguage.extension)
+          const modifiedReasons = getTabModifiedReasons(tab)
+          const isModified = modifiedReasons.length > 0
+          const modifiedLabel = isModified
+            ? `Modificado: ${modifiedReasons.join(' · ')}`
+            : undefined
+          const tabTooltip = modifiedLabel
+            ? `${tabTitle} (${tabFilename}) — ${modifiedLabel}`
+            : `${tabTitle} (${tabFilename})`
+
+          return (
+            <div
+              key={tab.id}
+              ref={isSelected ? activeTabBtnRef : null}
+              role="presentation"
+              className="group/tab mono-code relative -mb-px flex max-w-[15rem] shrink-0 items-center border-t-2 border-r border-b border-l text-[12px] transition-colors duration-150"
+              style={{
+                backgroundColor: isSelected
+                  ? 'var(--editor-tab-active-bg)'
+                  : 'transparent',
+                color: isSelected
+                  ? 'var(--editor-tab-active-fg)'
+                  : 'var(--editor-text-muted)',
+                borderTopColor: isSelected
+                  ? 'var(--editor-tab-accent)'
+                  : 'transparent',
+                borderRightColor: 'var(--editor-border)',
+                borderLeftColor: isSelected
+                  ? 'var(--editor-border-subtle)'
+                  : 'transparent',
+                borderBottomColor: isSelected
+                  ? 'var(--editor-tab-active-bg)'
+                  : 'transparent',
+              }}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => onSelectTab(tab.id)}
+                title={tabTooltip}
+                className="editor-control-focus flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-2 pr-1.5 pl-3 text-left transition-colors duration-150 hover:opacity-100 sm:pl-3.5"
+              >
+                <FileCode2
+                  className="h-3.5 w-3.5 shrink-0"
+                  style={{
+                    color: isSelected
+                      ? 'var(--editor-tab-accent)'
+                      : 'var(--editor-text-muted)',
+                  }}
+                  aria-hidden="true"
+                />
+                <span className="truncate font-medium tracking-[0.005em]">
+                  {tabFilename}
+                </span>
+                {isModified && (
+                  <span
+                    role="img"
+                    aria-label={modifiedLabel}
+                    title={modifiedLabel}
+                    className="ml-0.5 shrink-0 text-[9px] leading-none select-none"
+                    style={{ color: 'var(--editor-tab-accent)' }}
+                  >
+                    ●
+                  </span>
+                )}
+              </button>
+
+              {onCloseTab && (
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onCloseTab(tab.id)
+                  }}
+                  aria-label={`Cerrar pestaña ${tabFilename}`}
+                  title={`Cerrar ${tabFilename}`}
+                  className={[
+                    'editor-control-focus mr-1.5 inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded transition-[opacity,background-color,color] duration-150 hover:bg-black/10 dark:hover:bg-white/14',
+                    isSelected
+                      ? 'opacity-65 hover:opacity-100'
+                      : 'opacity-0 group-hover/tab:opacity-75 focus-visible:opacity-100 hover:opacity-100',
+                  ].join(' ')}
+                  style={{ color: 'var(--editor-text-secondary)' }}
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )
+        })}
       </div>
     )
   }
@@ -462,14 +1462,17 @@ export function LyricsStage({
             </div>
           </div>
 
-          {lyrics.artist && (
-            <span
-              className="hidden shrink-0 truncate pl-2 text-[11px] sm:inline"
-              style={{ color: 'var(--editor-text-muted)' }}
-            >
-              {lyrics.artist}
-            </span>
-          )}
+          <div className="flex shrink-0 items-center gap-2">
+            {lyrics.artist && (
+              <span
+                className="hidden shrink-0 truncate pl-2 text-[11px] md:inline"
+                style={{ color: 'var(--editor-text-muted)' }}
+              >
+                {lyrics.artist}
+              </span>
+            )}
+            {renderHeaderActions()}
+          </div>
         </header>
 
         <div
@@ -491,6 +1494,8 @@ export function LyricsStage({
             <div className="mt-auto">{renderOutputFeed(false)}</div>
           </div>
         </div>
+
+        {renderStatusBar()}
       </section>
     )
   }
@@ -509,55 +1514,46 @@ export function LyricsStage({
         .join(' ')}
     >
       <header
-        className="flex shrink-0 items-stretch justify-between gap-2 border-b"
+        className="flex shrink-0 items-stretch justify-between border-b"
         style={{
           backgroundColor: 'var(--editor-header-bg)',
           borderColor: 'var(--editor-border)',
         }}
       >
-        <div className="flex min-w-0 items-stretch">
+        <div className="flex min-w-0 flex-1 items-stretch">
           <div className="flex shrink-0 items-center px-3.5 py-2.5 sm:px-4">
             <MacWindowDots />
           </div>
 
-          <div
-            className="mono-code relative -mb-px flex min-w-0 items-center gap-2 border-t-2 border-r border-b border-l px-3.5 py-2 text-[12px] sm:px-4"
-            style={{
-              backgroundColor: 'var(--editor-tab-active-bg)',
-              color: 'var(--editor-tab-active-fg)',
-              borderTopColor: 'var(--editor-tab-accent)',
-              borderRightColor: 'var(--editor-border)',
-              borderLeftColor: 'var(--editor-border-subtle)',
-              borderBottomColor: 'var(--editor-tab-active-bg)',
-            }}
-          >
-            <FileCode2
-              className="h-3.5 w-3.5 shrink-0"
-              style={{ color: 'var(--editor-tab-accent)' }}
-              aria-hidden="true"
-            />
-            <span className="truncate font-medium tracking-[0.005em]">
-              {filename}
-            </span>
-          </div>
+          {renderTabsStrip()}
         </div>
 
-        {(lyrics.title || lyrics.artist) && (
+        {renderHeaderActions()}
+
+        {(lyrics.title || lyrics.artist) && compactChrome && (
           <div
-            className="mono-code hidden min-w-0 items-center gap-2 pr-4 text-[11px] sm:flex"
+            className="mono-code hidden min-w-0 shrink-0 items-center gap-2 pr-4 text-[11px] sm:flex"
             style={{ color: 'var(--editor-text-muted)' }}
           >
             {lyrics.title && (
-              <span className="truncate" style={{ color: 'var(--editor-text-secondary)' }}>
+              <span
+                className="max-w-[10rem] truncate"
+                style={{ color: 'var(--editor-text-secondary)' }}
+              >
                 {lyrics.title}
               </span>
             )}
             {lyrics.title && lyrics.artist && (
-              <span style={{ color: 'var(--editor-line-num-past)' }} aria-hidden="true">
+              <span
+                style={{ color: 'var(--editor-line-num-past)' }}
+                aria-hidden="true"
+              >
                 /
               </span>
             )}
-            {lyrics.artist && <span className="truncate">{lyrics.artist}</span>}
+            {lyrics.artist && (
+              <span className="max-w-[9rem] truncate">{lyrics.artist}</span>
+            )}
           </div>
         )}
       </header>
@@ -604,20 +1600,20 @@ export function LyricsStage({
                     {String(1).padStart(lineCounterWidth, '0')}
                   </span>
                   <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">
-                    <span className="font-medium" style={{ color: 'var(--editor-keyword)' }}>
-                      const
-                    </span>{' '}
-                    <span style={{ color: 'var(--editor-identifier)' }}>lyrics</span>{' '}
-                    <span style={{ color: 'var(--editor-operator)' }}>=</span>{' '}
-                    <span style={{ color: 'var(--editor-bracket)' }}>[</span>
+                    {renderTokens(activeLanguage.openingTokens)}
                   </span>
                 </div>
 
                 {lyrics.lines.map((line, index) => {
                   const isActive = index === activeIndex
                   const isPast = activeIndex >= 0 && index < activeIndex
+                  const isLastLine = index === lyrics.lines.length - 1
+                  const showComma = !isLastLine || activeLanguage.trailingComma
                   const escaped = line.text.replaceAll('"', '\\"')
                   const codeLineNumber = index + 2
+                  const lineTranslation = showTranslation
+                    ? translations[index]?.trim() || ''
+                    : ''
 
                   return (
                     <div key={`${line.time}-${index}`}>
@@ -627,7 +1623,7 @@ export function LyricsStage({
                         onClick={() => onLineClick?.(line.time)}
                         aria-current={isActive ? 'true' : undefined}
                         className={[
-                          'editor-line-row group relative flex w-full items-baseline gap-3 px-3 py-0.5 text-left transition-colors duration-150 ease-[var(--ease-out)] sm:gap-4 sm:px-4',
+                          'editor-line-row group relative flex w-full items-start gap-3 px-3 py-0.5 text-left transition-colors duration-150 ease-[var(--ease-out)] sm:gap-4 sm:px-4',
                           onLineClick ? 'cursor-pointer' : 'cursor-default',
                         ].join(' ')}
                         style={{
@@ -670,17 +1666,34 @@ export function LyricsStage({
                             isPast && !isActive ? 'opacity-65' : 'opacity-100',
                           ].join(' ')}
                         >
-                          <span
-                            className={isActive ? 'font-semibold' : undefined}
-                            style={{
-                              color: isActive
-                                ? 'var(--editor-string-active)'
-                                : 'var(--editor-string)',
-                            }}
-                          >
-                            &quot;{escaped}&quot;
+                          <span className="block">
+                            <span
+                              className={isActive ? 'font-semibold' : undefined}
+                              style={{
+                                color: isActive
+                                  ? 'var(--editor-string-active)'
+                                  : 'var(--editor-string)',
+                              }}
+                            >
+                              &quot;{escaped}&quot;
+                            </span>
+                            {showComma && (
+                              <span style={{ color: 'var(--editor-operator)' }}>
+                                ,
+                              </span>
+                            )}
                           </span>
-                          <span style={{ color: 'var(--editor-operator)' }}>,</span>
+                          {lineTranslation && (
+                            <span
+                              className="block text-[0.9em] leading-[1.45]"
+                              style={{
+                                color: 'var(--editor-text-muted)',
+                                opacity: isActive ? 0.96 : 0.78,
+                              }}
+                            >
+                              {activeLanguage.commentPrefix} {lineTranslation}
+                            </span>
+                          )}
                         </span>
                       </button>
                     </div>
@@ -700,14 +1713,7 @@ export function LyricsStage({
                     {String(totalEditorLines).padStart(lineCounterWidth, '0')}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span style={{ color: 'var(--editor-bracket)' }}>]</span>{' '}
-                    <span className="font-medium" style={{ color: 'var(--editor-keyword)' }}>
-                      as
-                    </span>{' '}
-                    <span className="font-medium" style={{ color: 'var(--editor-keyword)' }}>
-                      const
-                    </span>
-                    <span style={{ color: 'var(--editor-operator)' }}>;</span>
+                    {renderTokens(activeLanguage.closingTokens)}
                   </span>
                 </div>
               </div>
@@ -723,44 +1729,84 @@ export function LyricsStage({
           }}
         >
           <div
-            role="tablist"
-            aria-label="Paneles de salida del editor"
-            className="mono-code flex shrink-0 items-center gap-5 border-b px-3.5 text-[10.5px] font-medium tracking-[0.06em] sm:px-4"
+            className="mono-code flex shrink-0 items-center justify-between gap-3 border-b px-3.5 text-[10.5px] font-medium tracking-[0.06em] sm:px-4"
             style={{ borderColor: 'var(--editor-border-subtle)' }}
           >
-            {(
-              [
-                { id: 'problems', label: 'PROBLEMS' },
-                { id: 'output', label: 'OUTPUT' },
-                { id: 'terminal', label: 'TERMINAL' },
-              ] as const
-            ).map((tab) => {
-              const selected = panelTab === tab.id
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setPanelTab(tab.id)}
-                  className="editor-tab-btn editor-control-focus relative cursor-pointer py-2 transition-colors duration-150 ease-[var(--ease-out)]"
-                  style={{
-                    color: selected
-                      ? 'var(--editor-tab-active-fg)'
-                      : 'var(--editor-text-muted)',
-                  }}
-                >
-                  {tab.label}
-                  {selected && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute right-0 bottom-0 left-0 h-[1.5px]"
-                      style={{ backgroundColor: 'var(--editor-output-prompt)' }}
-                    />
-                  )}
-                </button>
-              )
-            })}
+            <div
+              role="tablist"
+              aria-label="Paneles de salida del editor"
+              className="flex min-w-0 items-center gap-5"
+            >
+              {(
+                [
+                  { id: 'problems', label: 'PROBLEMS' },
+                  { id: 'output', label: 'OUTPUT' },
+                  { id: 'terminal', label: 'TERMINAL' },
+                ] as const
+              ).map((tab) => {
+                const selected = panelTab === tab.id
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setPanelTab(tab.id)}
+                    className="editor-tab-btn editor-control-focus relative cursor-pointer py-2 transition-colors duration-150 ease-[var(--ease-out)]"
+                    style={{
+                      color: selected
+                        ? 'var(--editor-tab-active-fg)'
+                        : 'var(--editor-text-muted)',
+                    }}
+                  >
+                    {tab.label}
+                    {selected && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute right-0 bottom-0 left-0 h-[1.5px]"
+                        style={{ backgroundColor: 'var(--editor-output-prompt)' }}
+                      />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+
+            {panelTab === 'terminal' && !compactChrome && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showShell
+                  shouldFocusShellRef.current = next
+                  updateShowShell(next)
+                }}
+                aria-pressed={showShell}
+                aria-label={
+                  showShell
+                    ? 'Ocultar consola de comandos'
+                    : 'Mostrar consola de comandos'
+                }
+                title={
+                  showShell
+                    ? 'Ocultar shell interactiva'
+                    : 'Mostrar shell interactiva'
+                }
+                className="editor-control-focus inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[10px] font-medium tracking-[0.02em] transition-[background-color,color,transform] duration-140 ease-[var(--ease-out)] hover:bg-black/8 active:scale-[0.95] dark:hover:bg-white/10"
+                style={{
+                  backgroundColor: showShell
+                    ? 'var(--editor-badge-bg)'
+                    : undefined,
+                  color: showShell
+                    ? 'var(--editor-badge-fg)'
+                    : 'var(--editor-text-muted)',
+                }}
+              >
+                <span aria-hidden="true" className="font-semibold">
+                  &gt;_
+                </span>
+                <span>Shell</span>
+              </button>
+            )}
           </div>
 
           <div
@@ -768,78 +1814,26 @@ export function LyricsStage({
             className="lyrics-scroll mono-code flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-2.5 sm:px-4 sm:py-3"
           >
             {panelTab === 'problems' ? (
-              <p className="text-[12px]" style={{ color: 'var(--editor-text-muted)' }}>
+              <p
+                className="text-[12px]"
+                style={{ color: 'var(--editor-text-muted)' }}
+              >
                 No se han detectado problemas en{' '}
-                <span style={{ color: 'var(--editor-text-secondary)' }}>{filename}</span>.
+                <span style={{ color: 'var(--editor-text-secondary)' }}>
+                  {filename}
+                </span>
+                .
               </p>
-            ) : panelTab === 'terminal' ? (
-              <div className="mt-auto">{renderOutputFeed(true, 'terminal')}</div>
             ) : (
-              <div className="mt-auto">{renderOutputFeed(true, 'output')}</div>
+              renderOutputFeed(true)
             )}
           </div>
+
+          {panelTab === 'terminal' && !compactChrome && showShell && renderShellDock()}
         </div>
       </div>
 
-      <footer
-        className="mono-code flex h-7 shrink-0 items-center justify-between border-t px-3.5 text-[10.5px] sm:px-4"
-        style={{
-          backgroundColor: 'var(--editor-header-bg)',
-          borderColor: 'var(--editor-border)',
-          color: 'var(--editor-text-muted)',
-        }}
-      >
-        <div className="flex items-center gap-3">
-          <span
-            className="inline-flex items-center gap-1.5"
-            style={{ color: 'var(--editor-text-secondary)' }}
-          >
-            <span
-              className="h-1.5 w-1.5 rounded-full transition-colors duration-200"
-              style={{
-                backgroundColor: activeLine
-                  ? 'var(--editor-output-prompt)'
-                  : 'var(--editor-line-num-past)',
-              }}
-              aria-hidden="true"
-            />
-            <span>TypeScript</span>
-          </span>
-          <span
-            className="hidden sm:inline"
-            style={{ color: 'var(--editor-line-num)' }}
-          >
-            UTF-8
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3 tabular-nums">
-          {Math.abs(syncOffset) >= 0.05 && (
-            <span
-              title="Desfase de sincronización activo"
-              className="rounded px-1.5 py-0.5 text-[10px] font-medium"
-              style={{
-                backgroundColor: 'var(--editor-badge-bg)',
-                color: 'var(--editor-badge-fg)',
-              }}
-            >
-              {syncOffset > 0 ? `+${syncOffset.toFixed(1)}s` : `${syncOffset.toFixed(1)}s`}
-            </span>
-          )}
-          <span>
-            Ln {String(activeIndex >= 0 ? activeIndex + 2 : 1).padStart(lineCounterWidth, '0')} /{' '}
-            {String(totalEditorLines).padStart(lineCounterWidth, '0')}
-          </span>
-          {activeLine && (
-            <span
-              className="hidden font-medium sm:inline"
-              style={{ color: 'var(--editor-output-prompt)' }}
-            >
-              {formatLineTime(activeLine.time)}
-            </span>
-          )}
-        </div>
-      </footer>
+      {renderStatusBar()}
     </section>
   )
 }

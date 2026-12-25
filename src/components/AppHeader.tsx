@@ -5,11 +5,8 @@ import type { ThemeMode } from '../hooks/useTheme'
 import { EditorThemeSelector } from './EditorThemeSelector'
 
 export interface AppHeaderProps {
-  trackTitle: string
-  trackArtist?: string
   theme: ThemeMode
   editorTheme: EditorTheme
-  notice?: string | null
   onToggleTheme: () => void
   onSelectEditorTheme: (id: EditorThemeId) => void
 }
@@ -17,11 +14,8 @@ export interface AppHeaderProps {
 const UI_EASE: [number, number, number, number] = [0.23, 1, 0.32, 1]
 
 export function AppHeader({
-  trackTitle,
-  trackArtist,
   theme,
   editorTheme,
-  notice,
   onToggleTheme,
   onSelectEditorTheme,
 }: AppHeaderProps) {
@@ -49,18 +43,7 @@ export function AppHeader({
           </span>
         </div>
 
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <div className="hidden min-w-0 items-center gap-1.5 rounded-xl border border-slate-200/75 bg-slate-100/80 px-3 py-1.5 text-xs sm:flex dark:border-[#2b2b2b] dark:bg-[#141414]">
-            <span className="max-w-[16rem] truncate font-medium text-slate-900 dark:text-[#e5e5e5]">
-              {trackTitle}
-            </span>
-            {trackArtist && (
-              <span className="hidden max-w-[11rem] truncate text-slate-500 md:inline dark:text-[#8c8c8c]">
-                ({trackArtist})
-              </span>
-            )}
-          </div>
-
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <EditorThemeSelector
             activeTheme={editorTheme}
             onSelectTheme={onSelectEditorTheme}
@@ -104,32 +87,6 @@ export function AppHeader({
           </motion.button>
         </div>
       </div>
-
-      <div className="mt-2 flex min-w-0 items-center gap-2 border-t border-slate-200/70 pt-2 text-xs sm:hidden dark:border-[#2b2b2b]">
-        <span className="truncate font-medium text-slate-900 dark:text-[#e5e5e5]">
-          {trackTitle}
-        </span>
-        {trackArtist && (
-          <span className="truncate text-slate-500 dark:text-[#8c8c8c]">
-            {trackArtist}
-          </span>
-        )}
-      </div>
-
-      <AnimatePresence>
-        {notice && (
-          <motion.p
-            role="status"
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.18, ease: UI_EASE }}
-            className="mt-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800 dark:border-amber-400/30 dark:bg-amber-500/12 dark:text-amber-200"
-          >
-            {notice}
-          </motion.p>
-        )}
-      </AnimatePresence>
     </header>
   )
 }
