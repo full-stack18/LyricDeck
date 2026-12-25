@@ -22,13 +22,13 @@ export function AppHeader({
   const isDark = theme === 'dark'
 
   return (
-    <header className="studio-surface sticky top-3 z-30 w-full rounded-2xl px-3.5 py-2.5 sm:px-4">
+    <header className="ld-app-header studio-surface sticky top-3 z-30 w-full rounded-2xl px-3.5 py-2.5 sm:px-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <motion.div
             whileHover={{ scale: 1.04 }}
             transition={{ duration: 0.18, ease: UI_EASE }}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-[0_2px_10px_-4px_rgba(14,165,233,0.28)] dark:border-[#2b2b2b] dark:bg-[#1e1e1e] dark:shadow-none"
+            className="ld-app-header-logo flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-[0_2px_10px_-4px_rgba(14,165,233,0.28)] dark:border-[#2b2b2b] dark:bg-[#1e1e1e] dark:shadow-none"
           >
             <img
               src="/logo-lyricdeck.png"
@@ -38,7 +38,7 @@ export function AppHeader({
             />
           </motion.div>
 
-          <span className="mono-code text-[15px] leading-none font-semibold tracking-[-0.025em] text-slate-900 sm:text-[16px] dark:text-[#e5e5e5]">
+          <span className="ld-app-header-brand mono-code text-[15px] leading-none font-semibold tracking-[-0.025em] text-slate-900 sm:text-[16px] dark:text-[#e5e5e5]">
             LyricDeck
           </span>
         </div>

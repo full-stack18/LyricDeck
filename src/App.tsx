@@ -17,6 +17,7 @@ import { CoverArt } from './components/CoverArt'
 import { LyricsStage, type LyricsStageMode } from './components/LyricsStage'
 import { MarqueeText } from './components/MarqueeText'
 import { RecordingEffectSelector } from './components/RecordingEffectSelector'
+import { RotateDeviceOverlay } from './components/RotateDeviceOverlay'
 import {
   ToastContainer,
   type ToastItem,
@@ -147,6 +148,31 @@ function stripFileExtension(filename: string): string {
 function revokeBlobUrl(url: string | null | undefined) {
   if (url && url.startsWith('blob:')) {
     URL.revokeObjectURL(url)
+  }
+}
+
+interface LockableScreenOrientation {
+  lock?: (orientation: string) => Promise<void> | void
+}
+
+function tryLockLandscapeOrientation(options?: { touchOnly?: boolean }): void {
+  if (typeof window === 'undefined') return
+  if (
+    options?.touchOnly &&
+    !window.matchMedia?.('(pointer: coarse)').matches
+  ) {
+    return
+  }
+  try {
+    const orientation = (
+      window.screen as Screen & { orientation?: LockableScreenOrientation }
+    )?.orientation
+    const result = orientation?.lock?.('landscape')
+    if (result && typeof result.catch === 'function') {
+      result.catch(() => {})
+    }
+  } catch {
+    // Ignore unsupported orientation lock errors silently
   }
 }
 
@@ -500,8 +526,14 @@ export function App() {
         }
       } else {
         const result = document.documentElement.requestFullscreen?.()
-        if (result && typeof result.catch === 'function') {
-          result.catch(() => {})
+        if (result && typeof result.then === 'function') {
+          result
+            .then(() => {
+              tryLockLandscapeOrientation({ touchOnly: true })
+            })
+            .catch(() => {})
+        } else {
+          tryLockLandscapeOrientation({ touchOnly: true })
         }
       }
     } catch {
@@ -1841,8 +1873,8 @@ export function App() {
         style={{ '--ambient-rgb': ambientRgb } as CSSProperties}
         className={
           isRecordingMode
-            ? 'relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f1f5f9] p-3 sm:p-6 dark:bg-[#121212]'
-            : 'relative flex min-h-screen flex-col items-center justify-center overflow-x-clip px-4 py-5 sm:px-6 sm:py-7'
+            ? 'ld-main-recording relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f1f5f9] p-3 sm:p-6 dark:bg-[#121212]'
+            : 'ld-main-workspace relative flex min-h-screen flex-col items-center justify-center overflow-x-clip px-4 py-5 sm:px-6 sm:py-7'
         }
       >
         <div
@@ -1956,8 +1988,10 @@ export function App() {
           <div
             key="recording-shell"
             className={[
-              'relative z-10 flex items-center justify-center',
-              aspectRatio === '16:9' ? 'aspect-video' : 'aspect-[9/16]',
+              'ld-recording-shell relative z-10 flex items-center justify-center',
+              aspectRatio === '16:9'
+                ? 'ld-recording-shell--landscape aspect-video'
+                : 'aspect-[9/16]',
             ].join(' ')}
             style={{
               width:
@@ -1999,7 +2033,7 @@ export function App() {
                 hideRecordingControlsNow()
               }}
               className={[
-                'animate-recording-enter relative z-10 flex h-full w-full flex-col gap-3 overflow-hidden rounded-[24px] border bg-[#f8fafc] p-4 sm:gap-4 sm:p-5 dark:bg-[#141414]',
+                'ld-recording-frame animate-recording-enter relative z-10 flex h-full w-full flex-col gap-3 overflow-hidden rounded-[24px] border bg-[#f8fafc] p-4 sm:gap-4 sm:p-5 dark:bg-[#141414]',
                 recordingFrameEffectClass,
               ].join(' ')}
               style={{
@@ -2026,7 +2060,7 @@ export function App() {
                   }
                 }}
                 className={[
-                  'absolute top-3 right-3 z-40 flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-lg backdrop-blur-md transition-[opacity,transform] duration-300 ease-[var(--ease-out)] sm:top-4 sm:right-4 dark:border-[#2b2b2b] dark:bg-[#181818]/95 dark:shadow-[0_12px_32px_-12px_rgba(0,0,0,0.85)]',
+                  'ld-recording-controls absolute top-3 right-3 z-40 flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-lg backdrop-blur-md transition-[opacity,transform] duration-300 ease-[var(--ease-out)] sm:top-4 sm:right-4 dark:border-[#2b2b2b] dark:bg-[#181818]/95 dark:shadow-[0_12px_32px_-12px_rgba(0,0,0,0.85)]',
                   areRecordingControlsVisible
                     ? 'pointer-events-auto translate-y-0 opacity-100'
                     : 'pointer-events-none -translate-y-1 opacity-0',
@@ -2173,26 +2207,26 @@ export function App() {
               </div>
 
               {aspectRatio === '16:9' ? (
-                <div className="flex min-h-0 flex-1 items-stretch gap-4 sm:gap-5">
-                  <aside className="studio-surface relative flex w-[34%] max-w-[19.5rem] min-w-[12.5rem] shrink-0 flex-col overflow-hidden rounded-[20px]">
-                    <div className="relative z-10 min-h-0 w-full shrink overflow-hidden">
+                <div className="ld-recording-split flex min-h-0 flex-1 items-stretch gap-4 sm:gap-5">
+                  <aside className="ld-recording-aside studio-surface relative flex w-[34%] max-w-[19.5rem] min-w-[12.5rem] shrink-0 flex-col overflow-hidden rounded-[20px]">
+                    <div className="ld-recording-cover-wrap relative z-10 min-h-0 w-full shrink overflow-hidden">
                       <CoverArt
                         coverUrl={coverUrl}
                         title={displayTitle}
                         isPlaying={isPlaying}
                         interactive={false}
                         flush
-                        className="aspect-square w-full object-cover"
+                        className="ld-recording-cover aspect-square w-full object-cover"
                       />
                     </div>
 
-                    <div className="relative z-10 flex shrink-0 grow flex-col justify-start gap-4 px-3.5 pt-5 pb-3.5 sm:px-4 sm:pt-6 sm:pb-4">
+                    <div className="ld-recording-meta relative z-10 flex shrink-0 grow flex-col justify-start gap-4 px-3.5 pt-5 pb-3.5 sm:px-4 sm:pt-6 sm:pb-4">
                       <div className="min-w-0 shrink-0">
-                        <h2 className="font-youtube text-sm font-bold tracking-[-0.015em] text-slate-950 sm:text-[15px] dark:text-[#e5e5e5]">
+                        <h2 className="ld-recording-title font-youtube text-sm font-bold tracking-[-0.015em] text-slate-950 sm:text-[15px] dark:text-[#e5e5e5]">
                           <MarqueeText text={displayTitle} mode="auto" />
                         </h2>
                         {lyrics.artist && (
-                          <p className="font-youtube mt-0.5 truncate text-xs font-normal text-slate-500 dark:text-[#8c8c8c]">
+                          <p className="ld-recording-artist font-youtube mt-0.5 truncate text-xs font-normal text-slate-500 dark:text-[#8c8c8c]">
                             {lyrics.artist}
                           </p>
                         )}
@@ -2234,7 +2268,7 @@ export function App() {
                           isDark={isDark}
                           accentRgb={ambientRgb}
                           onEnergyChange={handleEnergyChange}
-                          className="h-12"
+                          className="ld-recording-viz h-12"
                         />
                       </div>
                     </div>
@@ -2325,7 +2359,7 @@ export function App() {
           <div
             key="workspace"
             className={[
-              'animate-workspace-enter relative z-10 flex w-full flex-col items-stretch gap-3.5 sm:gap-4',
+              'ld-workspace-shell animate-workspace-enter relative z-10 flex w-full flex-col items-stretch gap-3.5 sm:gap-4',
               isSyncEditorOpen ? 'max-w-[96rem]' : 'max-w-[78rem]',
             ].join(' ')}
           >
@@ -2421,13 +2455,14 @@ export function App() {
                         setIsLyricsSearchOpen(false)
                         setIsTranslationEditorOpen(false)
                         setIsRecordingMode(true)
+                        tryLockLandscapeOrientation({ touchOnly: true })
                       }}
                     />
                   </div>
                 </div>
               </aside>
 
-              <div className="flex min-h-[26rem] min-w-0 flex-1 flex-col sm:min-h-[30rem] lg:min-h-0">
+              <div className="ld-workspace-stage flex min-h-[26rem] min-w-0 flex-1 flex-col sm:min-h-[30rem] lg:min-h-0">
                 <LyricsStage
                   lyrics={lyrics}
                   activeIndex={activeIndex}
@@ -2551,6 +2586,8 @@ export function App() {
         {!isRecordingMode && (
           <ToastContainer toasts={toasts} onDismiss={dismissToast} />
         )}
+
+        <RotateDeviceOverlay editorTheme={editorTheme} />
       </main>
     </MotionConfig>
   )

@@ -990,14 +990,14 @@ export function LyricsStage({
 
   const renderStatusBar = () => (
     <footer
-      className="mono-code flex h-7 shrink-0 items-center justify-between gap-2 border-t px-2.5 text-[10.5px] sm:px-3.5"
+      className="ld-stage-status-bar mono-code flex h-7 shrink-0 items-center justify-between gap-2 border-t px-2.5 text-[10.5px] sm:px-3.5"
       style={{
         backgroundColor: 'var(--editor-header-bg)',
         borderColor: 'var(--editor-border)',
         color: 'var(--editor-text-muted)',
       }}
     >
-      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
+      <div className="ld-stage-status-left flex min-w-0 items-center gap-1.5 sm:gap-2.5">
         {compactChrome || !onSelectLanguage ? (
           <span
             className="inline-flex shrink-0 items-center gap-1.5"
@@ -1121,7 +1121,7 @@ export function LyricsStage({
         </span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2.5 tabular-nums sm:gap-3">
+      <div className="ld-stage-status-right flex shrink-0 items-center gap-2.5 tabular-nums sm:gap-3">
         {Math.abs(syncOffset) >= 0.05 && (
           <span
             title="Desfase de sincronización activo"
@@ -1204,8 +1204,8 @@ export function LyricsStage({
       <div
         className={
           compact
-            ? 'space-y-1.5 text-[12.5px] leading-[1.6]'
-            : 'space-y-2 text-[13.5px] leading-[1.65] sm:text-[14.5px]'
+            ? 'ld-stage-output-feed--compact space-y-1.5 text-[12.5px] leading-[1.6]'
+            : 'ld-stage-output-feed--full space-y-2 text-[13.5px] leading-[1.65] sm:text-[14.5px]'
         }
       >
         <p
@@ -1231,8 +1231,8 @@ export function LyricsStage({
             className={[
               'flex w-full items-start gap-2.5 pt-0.5 font-semibold',
               compact
-                ? 'text-[13.5px] leading-[1.58] sm:text-[14.5px]'
-                : 'text-[16px] leading-[1.55] sm:text-[18.5px]',
+                ? 'ld-stage-output-active--compact text-[13.5px] leading-[1.58] sm:text-[14.5px]'
+                : 'ld-stage-output-active--full text-[16px] leading-[1.55] sm:text-[18.5px]',
             ].join(' ')}
             style={{ color: 'var(--editor-output-active)' }}
           >
@@ -1291,7 +1291,7 @@ export function LyricsStage({
     if (!showMultipleTabs) {
       return (
         <div
-          className="mono-code relative -mb-px flex min-w-0 items-center gap-2 border-t-2 border-r border-b border-l px-3.5 py-2 text-[12px] sm:px-4"
+          className="ld-stage-file-tab mono-code relative -mb-px flex min-w-0 items-center gap-2 border-t-2 border-r border-b border-l px-3.5 py-2 text-[12px] sm:px-4"
           style={{
             backgroundColor: 'var(--editor-tab-active-bg)',
             color: 'var(--editor-tab-active-fg)',
@@ -1306,7 +1306,7 @@ export function LyricsStage({
             style={{ color: 'var(--editor-tab-accent)' }}
             aria-hidden="true"
           />
-          <span className="truncate font-medium tracking-[0.005em]">
+          <span className="ld-stage-file-tab-name truncate font-medium tracking-[0.005em]">
             {filename}
           </span>
         </div>
@@ -1363,7 +1363,7 @@ export function LyricsStage({
                 aria-selected={isSelected}
                 onClick={() => onSelectTab(tab.id)}
                 title={tabTooltip}
-                className="editor-control-focus flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-2 pr-1.5 pl-3 text-left transition-colors duration-150 hover:opacity-100 sm:pl-3.5"
+                className="ld-stage-tab-item editor-control-focus flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-2 pr-1.5 pl-3 text-left transition-colors duration-150 hover:opacity-100 sm:pl-3.5"
               >
                 <FileCode2
                   className="h-3.5 w-3.5 shrink-0"
@@ -1425,14 +1425,14 @@ export function LyricsStage({
         style={themeStyle}
         data-editor-theme={activeTheme.id}
         className={[
-          'group/window editor-themed-window animate-stage-enter w-full overflow-hidden rounded-[20px]',
+          'ld-stage-window group/window editor-themed-window animate-stage-enter w-full overflow-hidden rounded-[20px]',
           fillHeight ? 'flex min-h-0 flex-1 flex-col' : '',
         ]
           .filter(Boolean)
           .join(' ')}
       >
         <header
-          className="mono-code flex shrink-0 items-center justify-between gap-3 border-b px-3.5 py-2.5 text-xs sm:px-4"
+          className="ld-stage-terminal-header mono-code flex shrink-0 items-center justify-between gap-3 border-b px-3.5 py-2.5 text-xs sm:px-4"
           style={{
             backgroundColor: 'var(--editor-header-bg)',
             borderColor: 'var(--editor-border)',
@@ -1489,7 +1489,7 @@ export function LyricsStage({
           )}
           <div
             ref={outputContainerRef}
-            className="lyrics-scroll lyrics-output-mask mono-code relative z-10 flex h-full min-h-0 flex-1 flex-col justify-end overflow-y-auto px-4 py-6 sm:px-6 sm:py-8"
+            className="ld-stage-terminal-scroll lyrics-scroll lyrics-output-mask mono-code relative z-10 flex h-full min-h-0 flex-1 flex-col justify-end overflow-y-auto px-4 py-6 sm:px-6 sm:py-8"
           >
             <div className="mt-auto">{renderOutputFeed(false)}</div>
           </div>
@@ -1507,21 +1507,21 @@ export function LyricsStage({
       style={themeStyle}
       data-editor-theme={activeTheme.id}
       className={[
-        'group/window editor-themed-window animate-stage-enter flex w-full flex-col overflow-hidden rounded-[20px]',
+        'ld-stage-window group/window editor-themed-window animate-stage-enter flex w-full flex-col overflow-hidden rounded-[20px]',
         fillHeight ? 'min-h-0 flex-1' : '',
       ]
         .filter(Boolean)
         .join(' ')}
     >
       <header
-        className="flex shrink-0 items-stretch justify-between border-b"
+        className="ld-stage-header flex shrink-0 items-stretch justify-between border-b"
         style={{
           backgroundColor: 'var(--editor-header-bg)',
           borderColor: 'var(--editor-border)',
         }}
       >
-        <div className="flex min-w-0 flex-1 items-stretch">
-          <div className="flex shrink-0 items-center px-3.5 py-2.5 sm:px-4">
+        <div className="ld-stage-header-left flex min-w-0 flex-1 items-stretch">
+          <div className="ld-stage-header-dots flex shrink-0 items-center px-3.5 py-2.5 sm:px-4">
             <MacWindowDots />
           </div>
 
@@ -1532,7 +1532,7 @@ export function LyricsStage({
 
         {(lyrics.title || lyrics.artist) && compactChrome && (
           <div
-            className="mono-code hidden min-w-0 shrink-0 items-center gap-2 pr-4 text-[11px] sm:flex"
+            className="ld-stage-chrome-meta mono-code hidden min-w-0 shrink-0 items-center gap-2 pr-4 text-[11px] sm:flex"
             style={{ color: 'var(--editor-text-muted)' }}
           >
             {lyrics.title && (
@@ -1576,7 +1576,7 @@ export function LyricsStage({
           <div
             ref={editorContainerRef}
             aria-label="Editor de código con letra"
-            className="lyrics-scroll mono-code relative z-10 min-h-0 flex-1 overflow-y-auto py-3 text-[12px] leading-[1.68] sm:py-3.5 sm:text-[13px]"
+            className="ld-stage-editor lyrics-scroll mono-code relative z-10 min-h-0 flex-1 overflow-y-auto py-3 text-[12px] leading-[1.68] sm:py-3.5 sm:text-[13px]"
           >
             {!hasLines ? (
               <p
@@ -1587,10 +1587,10 @@ export function LyricsStage({
               </p>
             ) : (
               <div>
-                <div className="flex items-baseline gap-3 px-3 py-0.5 sm:gap-4 sm:px-4">
+                <div className="ld-stage-editor-row flex items-baseline gap-3 px-3 py-0.5 sm:gap-4 sm:px-4">
                   <span
                     aria-hidden="true"
-                    className="shrink-0 select-none border-r pr-3 text-right text-[11px] tabular-nums sm:pr-3.5"
+                    className="ld-stage-line-num shrink-0 select-none border-r pr-3 text-right text-[11px] tabular-nums sm:pr-3.5"
                     style={{
                       width: `calc(${lineCounterWidth}ch + 1.5rem)`,
                       borderColor: 'var(--editor-border-subtle)',
@@ -1623,7 +1623,7 @@ export function LyricsStage({
                         onClick={() => onLineClick?.(line.time)}
                         aria-current={isActive ? 'true' : undefined}
                         className={[
-                          'editor-line-row group relative flex w-full items-start gap-3 px-3 py-0.5 text-left transition-colors duration-150 ease-[var(--ease-out)] sm:gap-4 sm:px-4',
+                          'ld-stage-editor-row editor-line-row group relative flex w-full items-start gap-3 px-3 py-0.5 text-left transition-colors duration-150 ease-[var(--ease-out)] sm:gap-4 sm:px-4',
                           onLineClick ? 'cursor-pointer' : 'cursor-default',
                         ].join(' ')}
                         style={{
@@ -1644,7 +1644,7 @@ export function LyricsStage({
                         <span
                           aria-hidden="true"
                           className={[
-                            'shrink-0 select-none border-r pr-3 text-right text-[11px] tabular-nums transition-colors duration-150 sm:pr-3.5',
+                            'ld-stage-line-num shrink-0 select-none border-r pr-3 text-right text-[11px] tabular-nums transition-colors duration-150 sm:pr-3.5',
                             isActive ? 'font-semibold' : '',
                           ].join(' ')}
                           style={{
@@ -1662,7 +1662,7 @@ export function LyricsStage({
 
                         <span
                           className={[
-                            'min-w-0 flex-1 pl-4 break-words transition-opacity duration-150 sm:pl-5',
+                            'ld-stage-editor-text min-w-0 flex-1 pl-4 break-words transition-opacity duration-150 sm:pl-5',
                             isPast && !isActive ? 'opacity-65' : 'opacity-100',
                           ].join(' ')}
                         >
@@ -1700,10 +1700,10 @@ export function LyricsStage({
                   )
                 })}
 
-                <div className="flex items-baseline gap-3 px-3 py-0.5 sm:gap-4 sm:px-4">
+                <div className="ld-stage-editor-row flex items-baseline gap-3 px-3 py-0.5 sm:gap-4 sm:px-4">
                   <span
                     aria-hidden="true"
-                    className="shrink-0 select-none border-r pr-3 text-right text-[11px] tabular-nums sm:pr-3.5"
+                    className="ld-stage-line-num shrink-0 select-none border-r pr-3 text-right text-[11px] tabular-nums sm:pr-3.5"
                     style={{
                       width: `calc(${lineCounterWidth}ch + 1.5rem)`,
                       borderColor: 'var(--editor-border-subtle)',
@@ -1722,20 +1722,20 @@ export function LyricsStage({
         </div>
 
         <div
-          className="flex min-h-[8.5rem] flex-1 flex-col border-t"
+          className="ld-stage-output-panel flex min-h-[8.5rem] flex-1 flex-col border-t"
           style={{
             backgroundColor: 'var(--editor-panel-bg)',
             borderColor: 'var(--editor-border)',
           }}
         >
           <div
-            className="mono-code flex shrink-0 items-center justify-between gap-3 border-b px-3.5 text-[10.5px] font-medium tracking-[0.06em] sm:px-4"
+            className="ld-stage-panel-bar mono-code flex shrink-0 items-center justify-between gap-3 border-b px-3.5 text-[10.5px] font-medium tracking-[0.06em] sm:px-4"
             style={{ borderColor: 'var(--editor-border-subtle)' }}
           >
             <div
               role="tablist"
               aria-label="Paneles de salida del editor"
-              className="flex min-w-0 items-center gap-5"
+              className="ld-stage-panel-tabs flex min-w-0 items-center gap-5"
             >
               {(
                 [
@@ -1752,7 +1752,7 @@ export function LyricsStage({
                     role="tab"
                     aria-selected={selected}
                     onClick={() => setPanelTab(tab.id)}
-                    className="editor-tab-btn editor-control-focus relative cursor-pointer py-2 transition-colors duration-150 ease-[var(--ease-out)]"
+                    className="ld-stage-panel-tab editor-tab-btn editor-control-focus relative cursor-pointer py-2 transition-colors duration-150 ease-[var(--ease-out)]"
                     style={{
                       color: selected
                         ? 'var(--editor-tab-active-fg)'
@@ -1811,7 +1811,7 @@ export function LyricsStage({
 
           <div
             ref={outputContainerRef}
-            className="lyrics-scroll mono-code flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-2.5 sm:px-4 sm:py-3"
+            className="ld-stage-output-scroll lyrics-scroll mono-code flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-2.5 sm:px-4 sm:py-3"
           >
             {panelTab === 'problems' ? (
               <p
