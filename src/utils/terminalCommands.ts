@@ -75,6 +75,10 @@ const THEME_ALIASES: Record<string, EditorThemeId> = {
   'solarized-light': 'solarized-light',
   dracula: 'dracula',
   matrix: 'matrix',
+  gambit: 'gambit-kinetic',
+  'gambit-kinetic': 'gambit-kinetic',
+  'gambit-dark': 'gambit-kinetic',
+  'gambit-light': 'gambit-light',
 }
 
 function normalizeToken(value: string): string {

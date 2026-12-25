@@ -3,13 +3,25 @@ import { getEditorLanguage } from '../config/editorLanguages'
 import { getEditorTheme } from '../config/editorThemes'
 import {
   clampPosterLineCount,
+  DEFAULT_POSTER_BACKGROUND_ID,
+  ensurePosterFontsReady,
   fitPosterCodeLayout,
+  getPosterBackground,
+  getPreferredWebmMimeType,
+  isPosterBackgroundId,
+  loadPosterBackground,
   loadPosterLayout,
+  POSTER_BACKGROUNDS,
+  POSTER_BG_STORAGE_KEY,
+  POSTER_CLIP_DURATION_SEC,
   POSTER_DIMENSIONS,
   POSTER_LAYOUT_STORAGE_KEY,
   renderPosterToCanvas,
   resolvePosterSelection,
+  savePosterBackground,
   savePosterLayout,
+  YOUTUBE_FONT_STACK,
+  type PosterBackgroundId,
   type PosterFormat,
   type PosterLayout,
 } from './posterGenerator'
@@ -29,11 +41,18 @@ function createMemoryStorage() {
 
 function createMockCanvas() {
   const drawnTexts: string[] = []
-  const textDraws: Array<{ text: string; x: number; y: number; font: string }> = []
+  const textDraws: Array<{
+    text: string
+    x: number
+    y: number
+    font: string
+    letterSpacing: string
+  }> = []
   const rects: Array<{ x: number; y: number; w: number; h: number; fillStyle: string }> = []
   const gradient = { addColorStop: () => {} }
   const ctx = {
     font: '16px monospace',
+    letterSpacing: '0px',
     fillStyle: '',
     strokeStyle: '',
     lineWidth: 1,
@@ -51,6 +70,7 @@ function createMockCanvas() {
     beginPath: () => {},
     closePath: () => {},
     moveTo: () => {},
+    lineTo: () => {},
     arcTo: () => {},
     arc: () => {},
     clip: () => {},
@@ -66,7 +86,13 @@ function createMockCanvas() {
     },
     fillText: (text: string, x = 0, y = 0) => {
       drawnTexts.push(text)
-      textDraws.push({ text, x, y, font: ctx.font })
+      textDraws.push({
+        text,
+        x,
+        y,
+        font: ctx.font,
+        letterSpacing: ctx.letterSpacing,
+      })
     },
   }
 
@@ -128,6 +154,123 @@ describe('posterGenerator', () => {
     })
     expect(loadPosterLayout()).toBe('classic')
     expect(() => savePosterLayout('split')).not.toThrow()
+    expect(loadPosterBackground()).toBe(DEFAULT_POSTER_BACKGROUND_ID)
+    expect(() => savePosterBackground('noir')).not.toThrow()
+  })
+
+  it('defines and persists all 5 poster background presets safely', () => {
+    expect(POSTER_BACKGROUNDS.map((preset) => preset.id)).toEqual([
+      'ambient',
+      'aurora',
+      'grid',
+      'bokeh',
+      'noir',
+    ])
+    expect(isPosterBackgroundId('aurora')).toBe(true)
+    expect(isPosterBackgroundId('grid')).toBe(true)
+    expect(isPosterBackgroundId('bokeh')).toBe(true)
+    expect(isPosterBackgroundId('noir')).toBe(true)
+    expect(isPosterBackgroundId('invalid')).toBe(false)
+    expect(getPosterBackground('invalid').id).toBe('ambient')
+
+    expect(loadPosterBackground()).toBe('ambient')
+    savePosterBackground('bokeh')
+    expect(window.localStorage.getItem(POSTER_BG_STORAGE_KEY)).toBe('bokeh')
+    expect(loadPosterBackground()).toBe('bokeh')
+
+    window.localStorage.setItem(POSTER_BG_STORAGE_KEY, 'unknown-bg')
+    expect(loadPosterBackground()).toBe('ambient')
+  })
+
+  it('renders every background preset cleanly across classic and split layouts', () => {
+    const editorTheme = getEditorTheme('gambit-kinetic', 'dark')
+    const lightTheme = getEditorTheme('gambit-light', 'light')
+    const editorLanguage = getEditorLanguage('typescript')
+    const backgrounds: PosterBackgroundId[] = [
+      'ambient',
+      'aurora',
+      'grid',
+      'bokeh',
+      'noir',
+    ]
+
+    for (const background of backgrounds) {
+      for (const layout of ['classic', 'split'] as PosterLayout[]) {
+        for (const theme of [editorTheme, lightTheme]) {
+          const { canvas, drawnTexts } = createMockCanvas()
+          renderPosterToCanvas(
+            canvas,
+            {
+              lines: SAMPLE_LINES.slice(0, 2),
+              selectedIndex: 0,
+              lineCount: 2,
+              layout,
+              background,
+              title: 'Kinetic Card',
+              artist: 'Gambit',
+              coverUrl: null,
+              ambientRgb: '255, 46, 147',
+              editorTheme: theme,
+              editorLanguage,
+              format: layout === 'split' ? 'landscape' : 'portrait',
+            },
+            null,
+          )
+          const joined = drawnTexts.join(' ')
+          expect(joined).toContain('Kinetic Card')
+          expect(joined).toContain('Gambit')
+        }
+      }
+    }
+  })
+
+  it('draws title and artist with exact player font family, weights, and letter-spacing', async () => {
+    const loadSpy = vi.fn().mockResolvedValue([])
+    vi.stubGlobal('document', {
+      fonts: {
+        load: loadSpy,
+        ready: Promise.resolve(),
+      },
+    })
+
+    await ensurePosterFontsReady()
+    expect(loadSpy).toHaveBeenCalledWith('700 26px "Roboto"')
+    expect(loadSpy).toHaveBeenCalledWith('400 20px "Roboto"')
+
+    const editorTheme = getEditorTheme('dark-modern', 'dark')
+    const editorLanguage = getEditorLanguage('typescript')
+
+    for (const layout of ['classic', 'split'] as PosterLayout[]) {
+      const { canvas, textDraws } = createMockCanvas()
+      renderPosterToCanvas(
+        canvas,
+        {
+          lines: SAMPLE_LINES.slice(0, 1),
+          selectedIndex: 0,
+          lineCount: 1,
+          layout,
+          title: 'Starlight',
+          artist: 'Nova Pulse',
+          coverUrl: null,
+          ambientRgb: '56, 189, 248',
+          editorTheme,
+          editorLanguage,
+          format: 'portrait',
+        },
+        null,
+      )
+
+      const titleDraw = textDraws.find((entry) => entry.text === 'Starlight')
+      const artistDraw = textDraws.find((entry) => entry.text === 'Nova Pulse')
+      expect(titleDraw).toBeDefined()
+      expect(artistDraw).toBeDefined()
+      expect(titleDraw!.font).toContain('700 ')
+      expect(titleDraw!.font).toContain(YOUTUBE_FONT_STACK)
+      expect(titleDraw!.letterSpacing).toBe('-0.015em')
+      expect(artistDraw!.font).toContain('400 ')
+      expect(artistDraw!.font).toContain(YOUTUBE_FONT_STACK)
+      expect(artistDraw!.letterSpacing).toBe('0px')
+    }
   })
 
   it('clamps poster line count between 1 and 5', () => {
@@ -509,5 +652,116 @@ describe('posterGenerator', () => {
       expect(topMargin).toBeGreaterThanOrEqual(cfg.expectedPadY)
       expect(topMargin).toBeLessThanOrEqual(cfg.expectedPadY + 14)
     }
+  })
+
+  it('keeps split sidebar bottom padding symmetric and tight below artist in both formats', () => {
+    const editorTheme = getEditorTheme('dark-modern', 'dark')
+    const editorLanguage = getEditorLanguage('typescript')
+    const borderSubtle = editorTheme.cssVars['--editor-border-subtle']
+
+    for (const format of ['portrait', 'landscape'] as PosterFormat[]) {
+      const expectedMargin = format === 'portrait' ? 18 : 16
+      const artistFontSize = format === 'portrait' ? 19 : 18
+
+      const { canvas, textDraws, rects } = createMockCanvas()
+      renderPosterToCanvas(
+        canvas,
+        {
+          lines: SAMPLE_LINES.slice(0, 2),
+          selectedIndex: 0,
+          lineCount: 2,
+          layout: 'split',
+          title: 'Starlight',
+          artist: 'Nova Pulse',
+          coverUrl: null,
+          ambientRgb: '56, 189, 248',
+          editorTheme,
+          editorLanguage,
+          format,
+        },
+        null,
+      )
+
+      const sidebarRect = rects.find(
+        (rect) => rect.w > 280 && rect.w < 460 && rect.h > rect.w,
+      )
+      const dividerRect = rects.find(
+        (rect) => rect.fillStyle === borderSubtle && rect.h === 1,
+      )
+      const titleDraw = textDraws.find((entry) => entry.text === 'Starlight')
+      const artistDraw = textDraws.find((entry) => entry.text === 'Nova Pulse')
+
+      expect(sidebarRect).toBeDefined()
+      expect(dividerRect).toBeDefined()
+      expect(titleDraw).toBeDefined()
+      expect(artistDraw).toBeDefined()
+
+      const topGap = titleDraw!.y - (dividerRect!.y + dividerRect!.h)
+      const artistBottomInk = artistDraw!.y + Math.round(artistFontSize * 0.92)
+      const bottomGap = sidebarRect!.y + sidebarRect!.h - artistBottomInk
+
+      expect(topGap).toBe(expectedMargin)
+      expect(Math.abs(topGap - bottomGap)).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it('renders animated backdrop frames and clip overlays safely across all presets', () => {
+    const editorTheme = getEditorTheme('dark-modern', 'dark')
+    const editorLanguage = getEditorLanguage('typescript')
+    const backgrounds: PosterBackgroundId[] = [
+      'ambient',
+      'aurora',
+      'grid',
+      'bokeh',
+      'noir',
+    ]
+
+    for (const background of backgrounds) {
+      const { canvas, drawnTexts } = createMockCanvas()
+      renderPosterToCanvas(
+        canvas,
+        {
+          lines: SAMPLE_LINES.slice(0, 2),
+          selectedIndex: 0,
+          lineCount: 1,
+          layout: 'split',
+          background,
+          title: 'Loop Track',
+          artist: 'Synth Wave',
+          coverUrl: null,
+          ambientRgb: '56, 189, 248',
+          editorTheme,
+          editorLanguage,
+          format: 'portrait',
+          timeSec: 2.4,
+          loopDurationSec: POSTER_CLIP_DURATION_SEC,
+        },
+        null,
+        { particles: true, animateVerse: true },
+      )
+      expect(drawnTexts.join(' ')).toContain('Loop Track')
+    }
+  })
+
+  it('selects preferred WebM MIME type with vp9 -> vp8 -> webm fallback', () => {
+    vi.stubGlobal('MediaRecorder', {
+      isTypeSupported: (mime: string) => mime === 'video/webm;codecs=vp9',
+    })
+    expect(getPreferredWebmMimeType()).toBe('video/webm;codecs=vp9')
+
+    vi.stubGlobal('MediaRecorder', {
+      isTypeSupported: (mime: string) => mime === 'video/webm;codecs=vp8',
+    })
+    expect(getPreferredWebmMimeType()).toBe('video/webm;codecs=vp8')
+
+    vi.stubGlobal('MediaRecorder', {
+      isTypeSupported: (mime: string) => mime === 'video/webm',
+    })
+    expect(getPreferredWebmMimeType()).toBe('video/webm')
+
+    vi.stubGlobal('MediaRecorder', {
+      isTypeSupported: () => false,
+    })
+    expect(getPreferredWebmMimeType()).toBeNull()
   })
 })

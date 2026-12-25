@@ -33,6 +33,8 @@ describe('terminalCommands', () => {
     expect(resolveThemeQuery('tokyo night')).toBe('tokyo-night')
     expect(resolveThemeQuery('tokyonight')).toBe('tokyo-night')
     expect(resolveThemeQuery('github')).toBe('github-light')
+    expect(resolveThemeQuery('gambit')).toBe('gambit-kinetic')
+    expect(resolveThemeQuery('gambit light')).toBe('gambit-light')
     expect(resolveThemeQuery('non-existent')).toBeNull()
 
     expect(resolveLanguageQuery('ts')).toBe('typescript')

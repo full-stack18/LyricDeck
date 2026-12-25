@@ -1,3 +1,4 @@
+import { createNoise2D, createNoise3D } from 'simplex-noise'
 import {
   toSlugFilename,
   type EditorLanguage,
@@ -13,10 +14,73 @@ import type { LyricLine } from './lrcParser'
 
 export type PosterFormat = 'portrait' | 'landscape'
 export type PosterLayout = 'classic' | 'split'
+export type PosterBackgroundId =
+  | 'ambient'
+  | 'aurora'
+  | 'grid'
+  | 'bokeh'
+  | 'noir'
+
+export interface PosterBackgroundPreset {
+  id: PosterBackgroundId
+  name: string
+  description: string
+}
 
 export const POSTER_LAYOUT_STORAGE_KEY = 'lyricdeck-poster-layout'
+export const POSTER_BG_STORAGE_KEY = 'lyricdeck-poster-bg'
+export const DEFAULT_POSTER_BACKGROUND_ID: PosterBackgroundId = 'ambient'
 export const MIN_POSTER_LINE_COUNT = 1
 export const MAX_POSTER_LINE_COUNT = 5
+
+export const POSTER_BACKGROUNDS: readonly PosterBackgroundPreset[] = [
+  {
+    id: 'ambient',
+    name: 'Ambient',
+    description: 'Mesh gradient orgánico con grano sutil',
+  },
+  {
+    id: 'aurora',
+    name: 'Aurora',
+    description: 'Cortinas fluidas de luz luminosa',
+  },
+  {
+    id: 'grid',
+    name: 'Grid',
+    description: 'Retícula arquitectónica con brillo central',
+  },
+  {
+    id: 'bokeh',
+    name: 'Bokeh',
+    description: 'Orbes con profundidad y anillos de luz',
+  },
+  {
+    id: 'noir',
+    name: 'Noir',
+    description: 'Grano fino de cine y luz cenital',
+  },
+] as const
+
+const POSTER_BACKGROUND_MAP = new Map<PosterBackgroundId, PosterBackgroundPreset>(
+  POSTER_BACKGROUNDS.map((preset) => [preset.id, preset]),
+)
+
+export function isPosterBackgroundId(value: unknown): value is PosterBackgroundId {
+  return (
+    typeof value === 'string' &&
+    POSTER_BACKGROUND_MAP.has(value as PosterBackgroundId)
+  )
+}
+
+export function getPosterBackground(
+  id: string | null | undefined,
+): PosterBackgroundPreset {
+  if (isPosterBackgroundId(id)) {
+    const match = POSTER_BACKGROUND_MAP.get(id)
+    if (match) return match
+  }
+  return POSTER_BACKGROUND_MAP.get(DEFAULT_POSTER_BACKGROUND_ID)!
+}
 
 export interface PosterDimensions {
   width: number
@@ -45,6 +109,7 @@ export interface PosterRenderOptions {
   selectedIndex: number
   lineCount?: number
   layout?: PosterLayout
+  background?: PosterBackgroundId
   translations?: readonly string[]
   showTranslation?: boolean
   includeContext?: boolean
@@ -55,14 +120,34 @@ export interface PosterRenderOptions {
   editorTheme: EditorTheme
   editorLanguage: EditorLanguage
   format: PosterFormat
+  /** Optional animation timestamp in seconds (0 = static poster frame). */
+  timeSec?: number
+  /** Optional loop length in seconds for seamless cyclic animations. */
+  loopDurationSec?: number
 }
 
 export interface PosterExportResult {
   ok: boolean
   filename: string
   usedCoverFallback: boolean
+  cancelled?: boolean
   error?: string
 }
+
+export interface PosterVideoExportOptions extends PosterRenderOptions {
+  durationSec?: number
+  fps?: number
+  signal?: AbortSignal
+  onProgress?: (progress: number, elapsedSec: number, durationSec: number) => void
+}
+
+export const POSTER_CLIP_DURATION_SEC = 6
+export const POSTER_CLIP_FPS = 30
+const WEBM_MIME_CANDIDATES = [
+  'video/webm;codecs=vp9',
+  'video/webm;codecs=vp8',
+  'video/webm',
+] as const
 
 export interface PosterSelectionRange {
   startIndex: number
@@ -129,8 +214,38 @@ export interface PosterCodeLayoutMetrics {
 
 const MONO_FONT_STACK =
   '"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
-const SANS_FONT_STACK =
-  '"Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+export const YOUTUBE_FONT_STACK = '"Roboto", "Inter", Arial, sans-serif'
+const TITLE_LETTER_SPACING = '-0.015em'
+
+function setCanvasLetterSpacing(
+  ctx: CanvasRenderingContext2D,
+  value: string,
+) {
+  if ('letterSpacing' in ctx) {
+    ;(
+      ctx as CanvasRenderingContext2D & { letterSpacing: string }
+    ).letterSpacing = value
+  }
+}
+
+export async function ensurePosterFontsReady(): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts) return
+  try {
+    if (typeof document.fonts.load === 'function') {
+      await Promise.allSettled([
+        document.fonts.load('700 26px "Roboto"'),
+        document.fonts.load('400 20px "Roboto"'),
+        document.fonts.load('600 24px "JetBrains Mono"'),
+        document.fonts.load('400 18px "JetBrains Mono"'),
+      ])
+    }
+    if (document.fonts.ready) {
+      await document.fonts.ready
+    }
+  } catch {
+    // Ignore font loading errors and proceed with fallback stack
+  }
+}
 
 export function clampPosterLineCount(count: number): number {
   if (!Number.isFinite(count)) return MIN_POSTER_LINE_COUNT
@@ -155,6 +270,25 @@ export function savePosterLayout(layout: PosterLayout): void {
   if (typeof window === 'undefined') return
   try {
     window.localStorage.setItem(POSTER_LAYOUT_STORAGE_KEY, layout)
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export function loadPosterBackground(): PosterBackgroundId {
+  if (typeof window === 'undefined') return DEFAULT_POSTER_BACKGROUND_ID
+  try {
+    const saved = window.localStorage.getItem(POSTER_BG_STORAGE_KEY)
+    return isPosterBackgroundId(saved) ? saved : DEFAULT_POSTER_BACKGROUND_ID
+  } catch {
+    return DEFAULT_POSTER_BACKGROUND_ID
+  }
+}
+
+export function savePosterBackground(bg: PosterBackgroundId): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(POSTER_BG_STORAGE_KEY, bg)
   } catch {
     // Ignore storage access errors
   }
@@ -648,6 +782,893 @@ function drawCoverThumbnail(
   ctx.restore()
 }
 
+function clampByte(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)))
+}
+
+function createSeededRng(seed: number): () => number {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const posterNoise2D = createNoise2D(createSeededRng(0x1f3a9d))
+const posterNoise3D = createNoise3D(createSeededRng(0x7c41b2))
+
+interface FilmGrainCache {
+  darkCanvas: HTMLCanvasElement
+  lightCanvas: HTMLCanvasElement
+}
+
+let filmGrainCache: FilmGrainCache | null = null
+let meshScratchCanvas: HTMLCanvasElement | null = null
+
+function getLoopAngle(timeSec: number, loopDurationSec?: number): number {
+  const safeTime = Number.isFinite(timeSec) ? timeSec : 0
+  if (loopDurationSec && Number.isFinite(loopDurationSec) && loopDurationSec > 0) {
+    return (safeTime / loopDurationSec) * Math.PI * 2
+  }
+  return (safeTime / POSTER_CLIP_DURATION_SEC) * Math.PI * 2
+}
+
+function createGrainTile(isDarkTheme: boolean): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    return null
+  }
+  const size = 128
+  const tile = document.createElement('canvas')
+  tile.width = size
+  tile.height = size
+  const tCtx = tile.getContext('2d')
+  if (!tCtx || typeof tCtx.createImageData !== 'function') return null
+
+  const imageData = tCtx.createImageData(size, size)
+  const data = imageData.data
+  const rng = createSeededRng(isDarkTheme ? 0x202501 : 0x202502)
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const idx = (y * size + x) * 4
+      const n = posterNoise2D(x * 0.65, y * 0.65)
+      const jitter = (rng() - 0.5) * 0.9
+      const intensity = Math.max(-1, Math.min(1, n * 0.55 + jitter))
+      if (isDarkTheme) {
+        const lum = intensity > 0 ? 255 : 0
+        data[idx] = lum
+        data[idx + 1] = lum
+        data[idx + 2] = lum
+        data[idx + 3] = Math.round(Math.abs(intensity) * 28)
+      } else {
+        const lum = intensity > 0 ? 15 : 255
+        data[idx] = lum
+        data[idx + 1] = intensity > 0 ? 23 : 255
+        data[idx + 2] = intensity > 0 ? 42 : 255
+        data[idx + 3] = Math.round(Math.abs(intensity) * 18)
+      }
+    }
+  }
+  tCtx.putImageData(imageData, 0, 0)
+  return tile
+}
+
+function getFilmGrainTile(isDarkTheme: boolean): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    return null
+  }
+  if (!filmGrainCache) {
+    const darkCanvas = createGrainTile(true)
+    const lightCanvas = createGrainTile(false)
+    if (!darkCanvas || !lightCanvas) return null
+    filmGrainCache = { darkCanvas, lightCanvas }
+  }
+  return isDarkTheme ? filmGrainCache.darkCanvas : filmGrainCache.lightCanvas
+}
+
+function applyFilmGrainOverlay(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  isDarkTheme: boolean,
+  alpha: number,
+  timeSec: number,
+) {
+  if (typeof ctx.createPattern !== 'function') return
+  const tile = getFilmGrainTile(isDarkTheme)
+  if (!tile) return
+  try {
+    const pattern = ctx.createPattern(tile, 'repeat')
+    if (!pattern) return
+    const frameStep = timeSec > 0 ? Math.floor(timeSec * 12) : 0
+    const offsetX = (frameStep * 37) % 128
+    const offsetY = (frameStep * 53) % 128
+    ctx.save()
+    ctx.globalAlpha = alpha
+    if (typeof ctx.translate === 'function') {
+      ctx.translate(-offsetX, -offsetY)
+    }
+    ctx.fillStyle = pattern
+    ctx.fillRect(0, 0, width + 128, height + 128)
+    ctx.restore()
+  } catch {
+    // Ignore pattern creation failures
+  }
+}
+
+function getHarmonicPalette(r: number, g: number, b: number) {
+  const secR = clampByte(b * 0.62 + 42)
+  const secG = clampByte(r * 0.54 + 84)
+  const secB = clampByte(g * 0.72 + 108)
+
+  const triR = clampByte(g * 0.48 + 118)
+  const triG = clampByte(b * 0.36 + 38)
+  const triB = clampByte(r * 0.62 + 114)
+
+  const warmR = clampByte(r * 0.78 + 58)
+  const warmG = clampByte(g * 0.7 + 40)
+  const warmB = clampByte(b * 0.6 + 64)
+
+  return {
+    primary: [r, g, b] as const,
+    secondary: [secR, secG, secB] as const,
+    tertiary: [triR, triG, triB] as const,
+    warm: [warmR, warmG, warmB] as const,
+  }
+}
+
+function mixRgb(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  t: number,
+): [number, number, number] {
+  const k = Math.max(0, Math.min(1, t))
+  return [
+    a[0] + (b[0] - a[0]) * k,
+    a[1] + (b[1] - a[1]) * k,
+    a[2] + (b[2] - a[2]) * k,
+  ]
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)))
+  return t * t * (3 - 2 * t)
+}
+
+function drawAmbientBackdrop(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  r: number,
+  g: number,
+  b: number,
+  isDarkTheme: boolean,
+  timeSec = 0,
+  loopDurationSec = POSTER_CLIP_DURATION_SEC,
+) {
+  const palette = getHarmonicPalette(r, g, b)
+  const angle = getLoopAngle(timeSec, loopDurationSec)
+  const nxTime = Math.cos(angle) * 0.42
+  const nyTime = Math.sin(angle) * 0.42
+
+  const bgBase = ctx.createLinearGradient(0, 0, width, height)
+  if (isDarkTheme) {
+    bgBase.addColorStop(
+      0,
+      `rgb(${clampByte(r * 0.2 + 7)}, ${clampByte(g * 0.2 + 8)}, ${clampByte(b * 0.24 + 13)})`,
+    )
+    bgBase.addColorStop(0.52, '#0a0b11')
+    bgBase.addColorStop(
+      1,
+      `rgb(${clampByte(palette.secondary[0] * 0.16 + 8)}, ${clampByte(palette.secondary[1] * 0.16 + 9)}, ${clampByte(palette.secondary[2] * 0.2 + 14)})`,
+    )
+  } else {
+    bgBase.addColorStop(
+      0,
+      `rgb(${clampByte(238 + r * 0.06)}, ${clampByte(241 + g * 0.06)}, ${clampByte(248 + b * 0.03)})`,
+    )
+    bgBase.addColorStop(0.55, '#eef1f6')
+    bgBase.addColorStop(
+      1,
+      `rgb(${clampByte(226 + palette.secondary[0] * 0.08)}, ${clampByte(229 + palette.secondary[1] * 0.08)}, ${clampByte(238 + palette.secondary[2] * 0.08)})`,
+    )
+  }
+  ctx.fillStyle = bgBase
+  ctx.fillRect(0, 0, width, height)
+
+  // Real simplex-noise multi-layer mesh gradient rendered at low-res & smoothly upscaled
+  if (
+    typeof document !== 'undefined' &&
+    typeof document.createElement === 'function' &&
+    typeof ctx.drawImage === 'function'
+  ) {
+    const isPortrait = height >= width
+    const mw = isPortrait ? 64 : 84
+    const mh = isPortrait ? 80 : 48
+    if (!meshScratchCanvas) {
+      meshScratchCanvas = document.createElement('canvas')
+    }
+    if (meshScratchCanvas.width !== mw || meshScratchCanvas.height !== mh) {
+      meshScratchCanvas.width = mw
+      meshScratchCanvas.height = mh
+    }
+    const mCtx = meshScratchCanvas.getContext('2d')
+    if (mCtx && typeof mCtx.createImageData === 'function') {
+      const img = mCtx.createImageData(mw, mh)
+      const data = img.data
+      const baseColor: readonly [number, number, number] = isDarkTheme
+        ? [10, 11, 17]
+        : [236, 240, 246]
+      const deepAccent: readonly [number, number, number] = isDarkTheme
+        ? [r * 0.56, g * 0.56, b * 0.66]
+        : [215 + r * 0.14, 218 + g * 0.14, 228 + b * 0.14]
+      const cA: readonly [number, number, number] = isDarkTheme
+        ? palette.primary
+        : mixRgb([250, 252, 255], palette.primary, 0.36)
+      const cB: readonly [number, number, number] = isDarkTheme
+        ? palette.secondary
+        : mixRgb([246, 248, 253], palette.secondary, 0.28)
+      const cC: readonly [number, number, number] = isDarkTheme
+        ? palette.tertiary
+        : mixRgb([248, 246, 252], palette.tertiary, 0.22)
+
+      for (let py = 0; py < mh; py += 1) {
+        const v = py / (mh - 1)
+        for (let px = 0; px < mw; px += 1) {
+          const u = px / (mw - 1)
+          const warpX = posterNoise3D(u * 1.4 + nxTime, v * 1.4 + nyTime, 0.35) * 0.28
+          const warpY = posterNoise3D(u * 1.4 - nyTime, v * 1.4 + nxTime, 1.95) * 0.28
+          const n1 = posterNoise3D((u + warpX) * 1.8, (v + warpY) * 1.8, nxTime * 0.8 + 3.1)
+          const n2 = posterNoise3D((u - warpY) * 2.1 + 4.2, (v + warpX) * 2.1 + 1.7, nyTime * 0.8 + 5.7)
+          const n3 = posterNoise3D(u * 1.3 + nxTime * 0.7, v * 1.3 - nyTime * 0.7, 8.2)
+
+          const w1 = smoothstep(-0.35, 0.65, n1) * (1 - u * 0.22)
+          const w2 = smoothstep(-0.3, 0.7, n2) * (0.45 + v * 0.55)
+          const w3 = smoothstep(-0.25, 0.8, n3) * (0.25 + u * 0.7)
+
+          let col = mixRgb(baseColor, deepAccent, 0.28 + 0.22 * (1 - v))
+          col = mixRgb(col, cA, w1 * (isDarkTheme ? 0.42 : 0.48))
+          col = mixRgb(col, cB, w2 * (isDarkTheme ? 0.34 : 0.42))
+          col = mixRgb(col, cC, w3 * (isDarkTheme ? 0.26 : 0.34))
+
+          // Subtle editorial corner darkening/grounding
+          const dx = u - 0.5
+          const dy = v - 0.46
+          const radial = Math.min(1, Math.sqrt(dx * dx + dy * dy) * 1.45)
+          const shade = isDarkTheme ? 1 - radial * 0.42 : 1 - radial * 0.06
+
+          const idx = (py * mw + px) * 4
+          data[idx] = clampByte(col[0] * shade)
+          data[idx + 1] = clampByte(col[1] * shade)
+          data[idx + 2] = clampByte(col[2] * shade)
+          data[idx + 3] = 255
+        }
+      }
+      mCtx.putImageData(img, 0, 0)
+      ctx.save()
+      if ('imageSmoothingEnabled' in ctx) {
+        ctx.imageSmoothingEnabled = true
+      }
+      if ('imageSmoothingQuality' in ctx) {
+        ctx.imageSmoothingQuality = 'high'
+      }
+      ctx.drawImage(meshScratchCanvas, 0, 0, width, height)
+      ctx.restore()
+    }
+  }
+
+  // Luminous soft accent blooms anchored by simplex noise
+  const ax = 0.2 + posterNoise2D(nxTime * 1.4, 1.2) * 0.08
+  const ay = 0.18 + posterNoise2D(nyTime * 1.4, 2.7) * 0.07
+  const glowA = ctx.createRadialGradient(
+    width * ax,
+    height * ay,
+    0,
+    width * ax,
+    height * ay,
+    Math.max(width, height) * 0.58,
+  )
+  glowA.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${isDarkTheme ? 0.24 : 0.16})`)
+  glowA.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
+  ctx.fillStyle = glowA
+  ctx.fillRect(0, 0, width, height)
+
+  const bx = 0.82 + posterNoise2D(nyTime * 1.2 + 4.1, 0.8) * 0.08
+  const by = 0.84 + posterNoise2D(nxTime * 1.2 + 3.4, 5.1) * 0.07
+  const glowB = ctx.createRadialGradient(
+    width * bx,
+    height * by,
+    0,
+    width * bx,
+    height * by,
+    Math.max(width, height) * 0.54,
+  )
+  glowB.addColorStop(
+    0,
+    `rgba(${palette.secondary[0]}, ${palette.secondary[1]}, ${palette.secondary[2]}, ${isDarkTheme ? 0.2 : 0.14})`,
+  )
+  glowB.addColorStop(
+    1,
+    `rgba(${palette.secondary[0]}, ${palette.secondary[1]}, ${palette.secondary[2]}, 0)`,
+  )
+  ctx.fillStyle = glowB
+  ctx.fillRect(0, 0, width, height)
+
+  applyFilmGrainOverlay(ctx, width, height, isDarkTheme, isDarkTheme ? 0.42 : 0.28, timeSec)
+}
+
+function drawAuroraBackdrop(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  r: number,
+  g: number,
+  b: number,
+  isDarkTheme: boolean,
+  timeSec = 0,
+  loopDurationSec = POSTER_CLIP_DURATION_SEC,
+) {
+  const palette = getHarmonicPalette(r, g, b)
+  const angle = getLoopAngle(timeSec, loopDurationSec)
+  const phaseX = Math.cos(angle) * 0.55
+  const phaseY = Math.sin(angle) * 0.55
+
+  const base = ctx.createLinearGradient(0, 0, width * 0.35, height)
+  if (isDarkTheme) {
+    base.addColorStop(0, '#04060d')
+    base.addColorStop(0.45, '#070b16')
+    base.addColorStop(1, '#060510')
+  } else {
+    base.addColorStop(0, '#f4f6fc')
+    base.addColorStop(0.5, '#eaedf6')
+    base.addColorStop(1, '#f1ecf8')
+  }
+  ctx.fillStyle = base
+  ctx.fillRect(0, 0, width, height)
+
+  // Deep atmospheric glow washes behind ribbons
+  const washes = [
+    { x: 0.18, y: 0.22, rad: 0.56, col: palette.primary, a: isDarkTheme ? 0.32 : 0.2 },
+    { x: 0.84, y: 0.28, rad: 0.52, col: palette.secondary, a: isDarkTheme ? 0.28 : 0.18 },
+    { x: 0.52, y: 0.82, rad: 0.6, col: palette.tertiary, a: isDarkTheme ? 0.24 : 0.16 },
+  ]
+  for (const w of washes) {
+    const grad = ctx.createRadialGradient(
+      width * w.x,
+      height * w.y,
+      0,
+      width * w.x,
+      height * w.y,
+      Math.max(width, height) * w.rad,
+    )
+    grad.addColorStop(0, `rgba(${w.col[0]}, ${w.col[1]}, ${w.col[2]}, ${w.a})`)
+    grad.addColorStop(1, `rgba(${w.col[0]}, ${w.col[1]}, ${w.col[2]}, 0)`)
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, width, height)
+  }
+
+  // Organic simplex-noise flowing aurora curtains
+  const curtains: Array<{
+    baseY: number
+    amp: number
+    thickness: number
+    freq: number
+    seed: number
+    color: readonly [number, number, number]
+    alpha: number
+    tilt: number
+  }> = [
+    {
+      baseY: 0.22,
+      amp: 0.11,
+      thickness: 0.34,
+      freq: 2.1,
+      seed: 1.3,
+      color: palette.secondary,
+      alpha: isDarkTheme ? 0.38 : 0.24,
+      tilt: -0.1,
+    },
+    {
+      baseY: 0.38,
+      amp: 0.13,
+      thickness: 0.38,
+      freq: 1.8,
+      seed: 4.7,
+      color: palette.primary,
+      alpha: isDarkTheme ? 0.44 : 0.26,
+      tilt: 0.08,
+    },
+    {
+      baseY: 0.58,
+      amp: 0.12,
+      thickness: 0.32,
+      freq: 2.35,
+      seed: 8.2,
+      color: palette.tertiary,
+      alpha: isDarkTheme ? 0.36 : 0.22,
+      tilt: -0.06,
+    },
+    {
+      baseY: 0.72,
+      amp: 0.09,
+      thickness: 0.26,
+      freq: 2.6,
+      seed: 11.9,
+      color: palette.secondary,
+      alpha: isDarkTheme ? 0.28 : 0.18,
+      tilt: 0.12,
+    },
+    {
+      baseY: 0.16,
+      amp: 0.08,
+      thickness: 0.22,
+      freq: 2.8,
+      seed: 15.4,
+      color: [
+        clampByte(palette.primary[0] * 0.6 + 102),
+        clampByte(palette.primary[1] * 0.6 + 102),
+        clampByte(palette.primary[2] * 0.6 + 102),
+      ],
+      alpha: isDarkTheme ? 0.24 : 0.14,
+      tilt: 0.05,
+    },
+  ]
+
+  const steps = 36
+  ctx.save()
+  if ('globalCompositeOperation' in ctx) {
+    ctx.globalCompositeOperation = isDarkTheme ? 'screen' : 'source-over'
+  }
+
+  for (const curtain of curtains) {
+    const topPts: Array<{ x: number; y: number }> = []
+    const botPts: Array<{ x: number; y: number }> = []
+
+    for (let i = 0; i <= steps; i += 1) {
+      const u = i / steps
+      const x = u * width
+      const nMain = posterNoise3D(u * curtain.freq + phaseX, curtain.seed, phaseY)
+      const nDetail =
+        posterNoise3D(u * curtain.freq * 2.1 - phaseY, curtain.seed + 3.4, phaseX) * 0.38
+      const ribbonY =
+        height * (curtain.baseY + (u - 0.5) * curtain.tilt + (nMain + nDetail) * curtain.amp)
+      const widthWave =
+        0.74 +
+        0.46 * (posterNoise2D(u * 2.6 + phaseX * 0.6, curtain.seed + 9.2) * 0.5 + 0.5)
+      const halfThick = height * curtain.thickness * 0.5 * widthWave
+      topPts.push({ x, y: ribbonY - halfThick })
+      botPts.push({ x, y: ribbonY + halfThick * 0.72 })
+    }
+
+    ctx.beginPath()
+    ctx.moveTo(topPts[0]!.x, topPts[0]!.y)
+    for (let i = 1; i < topPts.length; i += 1) {
+      ctx.lineTo(topPts[i]!.x, topPts[i]!.y)
+    }
+    for (let i = botPts.length - 1; i >= 0; i -= 1) {
+      ctx.lineTo(botPts[i]!.x, botPts[i]!.y)
+    }
+    ctx.closePath()
+
+    const grad = ctx.createLinearGradient(0, height * (curtain.baseY - curtain.thickness * 0.55), 0, height * (curtain.baseY + curtain.thickness * 0.6))
+    const [cr, cg, cb] = curtain.color
+    grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, 0)`)
+    grad.addColorStop(0.28, `rgba(${cr}, ${cg}, ${cb}, ${curtain.alpha})`)
+    grad.addColorStop(0.55, `rgba(${clampByte(cr * 0.78 + 56)}, ${clampByte(cg * 0.78 + 56)}, ${clampByte(cb * 0.78 + 56)}, ${curtain.alpha * 0.78})`)
+    grad.addColorStop(1, `rgba(${cr}, ${cg}, ${cb}, 0)`)
+    ctx.fillStyle = grad
+    ctx.fill()
+
+    // Crisp luminous ridge along the upper crest of each curtain
+    ctx.beginPath()
+    ctx.moveTo(topPts[0]!.x, topPts[0]!.y + height * 0.045)
+    for (let i = 1; i < topPts.length; i += 1) {
+      ctx.lineTo(topPts[i]!.x, topPts[i]!.y + height * 0.045)
+    }
+    ctx.strokeStyle = `rgba(${clampByte(cr * 0.55 + 115)}, ${clampByte(cg * 0.55 + 115)}, ${clampByte(cb * 0.55 + 115)}, ${curtain.alpha * 0.42})`
+    ctx.lineWidth = Math.max(1.5, height * 0.004)
+    ctx.stroke()
+  }
+
+  ctx.restore()
+
+  // Delicate high-altitude atmospheric stars on dark aurora
+  if (isDarkTheme) {
+    const rng = createSeededRng(0x8831aa)
+    ctx.save()
+    for (let i = 0; i < 42; i += 1) {
+      const sx = rng() * width
+      const sy = rng() * height * 0.7
+      const sr = 0.6 + rng() * 1.4
+      const twinkle = 0.45 + 0.55 * (posterNoise2D(i * 1.7 + phaseX * 1.6, phaseY * 1.6) * 0.5 + 0.5)
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.08 + rng() * 0.24) * twinkle})`
+      ctx.beginPath()
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+
+  applyFilmGrainOverlay(ctx, width, height, isDarkTheme, isDarkTheme ? 0.34 : 0.22, timeSec)
+}
+
+function drawGridBackdrop(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  r: number,
+  g: number,
+  b: number,
+  timeSec = 0,
+  loopDurationSec = POSTER_CLIP_DURATION_SEC,
+) {
+  const angle = getLoopAngle(timeSec, loopDurationSec)
+  const loopProgress =
+    loopDurationSec > 0
+      ? ((timeSec % loopDurationSec) + loopDurationSec) % loopDurationSec / loopDurationSec
+      : 0
+  const breath = 0.5 + 0.5 * posterNoise2D(Math.cos(angle) * 0.6, Math.sin(angle) * 0.6)
+
+  // Deep architectural obsidian base
+  const base = ctx.createLinearGradient(0, 0, 0, height)
+  base.addColorStop(0, '#070a11')
+  base.addColorStop(0.5, '#0b1019')
+  base.addColorStop(1, '#06080d')
+  ctx.fillStyle = base
+  ctx.fillRect(0, 0, width, height)
+
+  const horizonY = height * 0.48
+  const vanishX = width * 0.5
+
+  // Central editorial radial spotlight breathing softly
+  const spot = ctx.createRadialGradient(
+    vanishX,
+    horizonY,
+    0,
+    vanishX,
+    horizonY,
+    Math.max(width, height) * 0.58,
+  )
+  spot.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${0.26 + breath * 0.08})`)
+  spot.addColorStop(0.38, `rgba(${r}, ${g}, ${b}, 0.1)`)
+  spot.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
+  ctx.fillStyle = spot
+  ctx.fillRect(0, 0, width, height)
+
+  // Delicate upper orthographic blueprint grid
+  const cell = width >= 1150 ? 44 : 48
+  ctx.save()
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.075)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  for (let x = cell; x < width; x += cell) {
+    ctx.moveTo(x + 0.5, 0)
+    ctx.lineTo(x + 0.5, horizonY)
+  }
+  for (let y = cell; y < horizonY; y += cell) {
+    ctx.moveTo(0, y + 0.5)
+    ctx.lineTo(width, y + 0.5)
+  }
+  ctx.stroke()
+
+  // Subtle glowing intersection nodes in upper architectural grid
+  for (let x = cell * 2; x < width; x += cell * 2) {
+    for (let y = cell * 2; y < horizonY; y += cell * 2) {
+      const pulse =
+        posterNoise3D(x * 0.008, y * 0.008, Math.cos(angle) * 0.65) * 0.5 + 0.5
+      if (pulse > 0.35) {
+        const distFade = 1 - Math.min(1, Math.hypot(x - vanishX, y - horizonY) / (Math.max(width, height) * 0.62))
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.max(0, (0.14 + pulse * 0.3) * distFade)})`
+        ctx.fillRect(x - 1, y - 1, 2.5, 2.5)
+      }
+    }
+  }
+  ctx.restore()
+
+  // Perspective ground plane grid converging to center horizon
+  ctx.save()
+  const floorH = height - horizonY
+  const radialCols = 16
+  ctx.lineWidth = 1
+  for (let i = -radialCols; i <= radialCols; i += 1) {
+    const t = i / radialCols
+    const bottomX = vanishX + t * width * 1.48
+    const centerStrength = 1 - Math.min(1, Math.abs(t) * 0.72)
+    ctx.strokeStyle =
+      i % 2 === 0
+        ? `rgba(${r}, ${g}, ${b}, ${0.08 + centerStrength * 0.2})`
+        : `rgba(148, 163, 184, ${0.04 + centerStrength * 0.09})`
+    ctx.beginPath()
+    ctx.moveTo(vanishX + t * width * 0.06, horizonY)
+    ctx.lineTo(bottomX, height)
+    ctx.stroke()
+  }
+
+  const rowCount = 14
+  for (let j = 0; j < rowCount; j += 1) {
+    const raw = (j + loopProgress) / rowCount
+    const depth = Math.pow(raw, 2.15)
+    const y = horizonY + depth * floorH
+    const alpha = 0.06 + depth * 0.24
+    ctx.strokeStyle =
+      j % 2 === 0
+        ? `rgba(${r}, ${g}, ${b}, ${alpha})`
+        : `rgba(148, 163, 184, ${alpha * 0.58})`
+    ctx.beginPath()
+    ctx.moveTo(0, y + 0.5)
+    ctx.lineTo(width, y + 0.5)
+    ctx.stroke()
+  }
+
+  // Glowing horizon laser rule
+  const horizonGrad = ctx.createLinearGradient(0, horizonY, width, horizonY)
+  horizonGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`)
+  horizonGrad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${0.42 + breath * 0.18})`)
+  horizonGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
+  ctx.fillStyle = horizonGrad
+  ctx.fillRect(0, horizonY - 1, width, 2)
+  ctx.restore()
+
+  // Deep radial vignette focusing eye onto the card
+  const vignette = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.49,
+    Math.min(width, height) * 0.22,
+    width * 0.5,
+    height * 0.5,
+    Math.max(width, height) * 0.78,
+  )
+  vignette.addColorStop(0, 'rgba(5, 7, 12, 0)')
+  vignette.addColorStop(0.68, 'rgba(4, 6, 10, 0.34)')
+  vignette.addColorStop(1, 'rgba(3, 4, 8, 0.82)')
+  ctx.fillStyle = vignette
+  ctx.fillRect(0, 0, width, height)
+
+  applyFilmGrainOverlay(ctx, width, height, true, 0.24, timeSec)
+}
+
+function drawBokehBackdrop(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  r: number,
+  g: number,
+  b: number,
+  isDarkTheme: boolean,
+  timeSec = 0,
+  loopDurationSec = POSTER_CLIP_DURATION_SEC,
+) {
+  const palette = getHarmonicPalette(r, g, b)
+  const angle = getLoopAngle(timeSec, loopDurationSec)
+  const phaseX = Math.cos(angle) * 0.55
+  const phaseY = Math.sin(angle) * 0.55
+
+  const base = ctx.createLinearGradient(0, 0, width, height)
+  if (isDarkTheme) {
+    base.addColorStop(
+      0,
+      `rgb(${clampByte(r * 0.18 + 6)}, ${clampByte(g * 0.16 + 7)}, ${clampByte(b * 0.22 + 12)})`,
+    )
+    base.addColorStop(0.5, '#080910')
+    base.addColorStop(
+      1,
+      `rgb(${clampByte(palette.secondary[0] * 0.14 + 6)}, ${clampByte(palette.secondary[1] * 0.14 + 7)}, ${clampByte(palette.secondary[2] * 0.18 + 12)})`,
+    )
+  } else {
+    base.addColorStop(0, '#f4f6fb')
+    base.addColorStop(
+      1,
+      `rgb(${clampByte(226 + r * 0.08)}, ${clampByte(229 + g * 0.08)}, ${clampByte(238 + b * 0.08)})`,
+    )
+  }
+  ctx.fillStyle = base
+  ctx.fillRect(0, 0, width, height)
+
+  // Deterministic depth-layered optical bokeh orbs: depth 0 (far diffused) → 1 (mid) → 2 (near crisp rings)
+  const orbs: Array<{
+    x: number
+    y: number
+    radius: number
+    alpha: number
+    color: readonly [number, number, number]
+    depth: 0 | 1 | 2
+    rim?: boolean
+  }> = [
+    // Far diffused background plane
+    { x: 0.14, y: 0.2, radius: 0.34, alpha: 0.24, color: palette.primary, depth: 0 },
+    { x: 0.86, y: 0.22, radius: 0.3, alpha: 0.22, color: palette.secondary, depth: 0 },
+    { x: 0.78, y: 0.82, radius: 0.32, alpha: 0.24, color: palette.tertiary, depth: 0 },
+    { x: 0.18, y: 0.84, radius: 0.28, alpha: 0.22, color: palette.warm, depth: 0 },
+    // Mid luminous discs
+    { x: 0.1, y: 0.14, radius: 0.16, alpha: 0.32, color: palette.primary, depth: 1, rim: true },
+    { x: 0.9, y: 0.16, radius: 0.135, alpha: 0.28, color: palette.secondary, depth: 1, rim: true },
+    { x: 0.22, y: 0.84, radius: 0.18, alpha: 0.28, color: palette.warm, depth: 1 },
+    { x: 0.84, y: 0.78, radius: 0.17, alpha: 0.3, color: palette.primary, depth: 1, rim: true },
+    { x: 0.05, y: 0.56, radius: 0.11, alpha: 0.24, color: palette.secondary, depth: 1, rim: true },
+    { x: 0.94, y: 0.48, radius: 0.105, alpha: 0.26, color: palette.warm, depth: 1, rim: true },
+    { x: 0.48, y: 0.06, radius: 0.1, alpha: 0.22, color: palette.primary, depth: 1 },
+    { x: 0.62, y: 0.94, radius: 0.115, alpha: 0.24, color: palette.secondary, depth: 1 },
+    // Near crisp rings with specular highlight
+    { x: 0.34, y: 0.26, radius: 0.065, alpha: 0.3, color: [255, 255, 255], depth: 2, rim: true },
+    { x: 0.72, y: 0.32, radius: 0.055, alpha: 0.26, color: palette.warm, depth: 2, rim: true },
+    { x: 0.16, y: 0.42, radius: 0.048, alpha: 0.28, color: [255, 255, 255], depth: 2, rim: true },
+    { x: 0.79, y: 0.62, radius: 0.062, alpha: 0.26, color: palette.secondary, depth: 2, rim: true },
+    { x: 0.44, y: 0.88, radius: 0.052, alpha: 0.24, color: [255, 255, 255], depth: 2, rim: true },
+    { x: 0.64, y: 0.13, radius: 0.042, alpha: 0.24, color: palette.primary, depth: 2, rim: true },
+    { x: 0.28, y: 0.68, radius: 0.036, alpha: 0.24, color: palette.tertiary, depth: 2, rim: true },
+    { x: 0.88, y: 0.36, radius: 0.034, alpha: 0.22, color: [255, 255, 255], depth: 2, rim: true },
+  ]
+
+  const scale = Math.min(width, height)
+  ctx.save()
+  if ('globalCompositeOperation' in ctx && isDarkTheme) {
+    ctx.globalCompositeOperation = 'screen'
+  }
+
+  orbs.forEach((orb, idx) => {
+    const driftScale = orb.depth === 0 ? 0.022 : orb.depth === 1 ? 0.036 : 0.048
+    const dx = posterNoise3D(idx * 1.9 + phaseX, 0.7, phaseY) * driftScale
+    const dy = posterNoise3D(0.9, idx * 2.1 + phaseY, phaseX) * driftScale
+    const pulse = 1 + posterNoise2D(idx * 1.3 + phaseX, phaseY) * 0.12
+
+    const cx = width * (orb.x + dx)
+    const cy = height * (orb.y + dy)
+    const rad = scale * orb.radius * pulse
+    const alpha = (isDarkTheme ? orb.alpha : orb.alpha * 0.68) * (0.88 + 0.12 * pulse)
+    const [or, og, ob] = orb.color
+
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad)
+    if (orb.depth === 0) {
+      grad.addColorStop(0, `rgba(${or}, ${og}, ${ob}, ${alpha * 0.75})`)
+      grad.addColorStop(0.55, `rgba(${or}, ${og}, ${ob}, ${alpha * 0.28})`)
+      grad.addColorStop(1, `rgba(${or}, ${og}, ${ob}, 0)`)
+    } else if (orb.depth === 1) {
+      grad.addColorStop(0, `rgba(${or}, ${og}, ${ob}, ${alpha * 0.52})`)
+      grad.addColorStop(0.7, `rgba(${or}, ${og}, ${ob}, ${alpha * 0.42})`)
+      grad.addColorStop(0.9, `rgba(${or}, ${og}, ${ob}, ${alpha * 0.2})`)
+      grad.addColorStop(1, `rgba(${or}, ${og}, ${ob}, 0)`)
+    } else {
+      grad.addColorStop(0, `rgba(${or}, ${og}, ${ob}, ${alpha * 0.2})`)
+      grad.addColorStop(0.76, `rgba(${or}, ${og}, ${ob}, ${alpha * 0.34})`)
+      grad.addColorStop(0.92, `rgba(${or}, ${og}, ${ob}, ${alpha * 0.5})`)
+      grad.addColorStop(1, `rgba(${or}, ${og}, ${ob}, 0)`)
+    }
+    ctx.fillStyle = grad
+    ctx.beginPath()
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+    ctx.fill()
+
+    if (orb.rim) {
+      ctx.strokeStyle = `rgba(${or}, ${og}, ${ob}, ${alpha * (orb.depth === 2 ? 0.56 : 0.34)})`
+      ctx.lineWidth = Math.max(1, rad * (orb.depth === 2 ? 0.032 : 0.02))
+      ctx.beginPath()
+      ctx.arc(cx, cy, rad * 0.86, 0, Math.PI * 2)
+      ctx.stroke()
+
+      if (orb.depth === 2) {
+        ctx.strokeStyle = `rgba(255, 255, 255, ${alpha * (isDarkTheme ? 0.48 : 0.58)})`
+        ctx.lineWidth = Math.max(0.8, rad * 0.018)
+        ctx.beginPath()
+        ctx.arc(cx, cy, rad * 0.86, -Math.PI * 0.82, -Math.PI * 0.32)
+        ctx.stroke()
+      }
+    }
+  })
+
+  ctx.restore()
+  applyFilmGrainOverlay(ctx, width, height, isDarkTheme, isDarkTheme ? 0.26 : 0.2, timeSec)
+}
+
+function drawNoirBackdrop(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  r: number,
+  g: number,
+  b: number,
+  isDarkTheme: boolean,
+  timeSec = 0,
+  loopDurationSec = POSTER_CLIP_DURATION_SEC,
+) {
+  const angle = getLoopAngle(timeSec, loopDurationSec)
+  const sway = posterNoise2D(Math.cos(angle) * 0.45, Math.sin(angle) * 0.45)
+
+  const base = ctx.createLinearGradient(0, 0, 0, height)
+  if (isDarkTheme) {
+    base.addColorStop(0, '#141518')
+    base.addColorStop(0.45, '#09090b')
+    base.addColorStop(1, '#040406')
+  } else {
+    base.addColorStop(0, '#f8f8f9')
+    base.addColorStop(0.5, '#e7e8ec')
+    base.addColorStop(1, '#cfd1d7')
+  }
+  ctx.fillStyle = base
+  ctx.fillRect(0, 0, width, height)
+
+  // Overhead volumetric cenital spotlight cone
+  const topX = width * (0.5 + sway * 0.045)
+  const beamW = width * 0.42
+  ctx.save()
+  ctx.beginPath()
+  ctx.moveTo(topX - width * 0.14, 0)
+  ctx.lineTo(topX + width * 0.14, 0)
+  ctx.lineTo(topX + beamW, height)
+  ctx.lineTo(topX - beamW, height)
+  ctx.closePath()
+  const beamGrad = ctx.createLinearGradient(topX, 0, topX, height * 0.92)
+  if (isDarkTheme) {
+    beamGrad.addColorStop(0, `rgba(255, 255, 255, ${0.17 + sway * 0.025})`)
+    beamGrad.addColorStop(0.32, `rgba(235, 240, 248, 0.075)`)
+    beamGrad.addColorStop(0.75, 'rgba(255, 255, 255, 0.015)')
+    beamGrad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+  } else {
+    beamGrad.addColorStop(0, 'rgba(255, 255, 255, 0.65)')
+    beamGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.18)')
+    beamGrad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+  }
+  ctx.fillStyle = beamGrad
+  ctx.fill()
+  ctx.restore()
+
+  // High-contrast radial cenital halo + ultra-subtle dominant color whisper
+  const spot = ctx.createRadialGradient(
+    topX,
+    height * 0.08,
+    0,
+    width * 0.5,
+    height * 0.34,
+    Math.max(width, height) * 0.68,
+  )
+  spot.addColorStop(
+    0,
+    isDarkTheme ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.45)',
+  )
+  spot.addColorStop(
+    0.45,
+    `rgba(${r}, ${g}, ${b}, ${isDarkTheme ? 0.065 : 0.04})`,
+  )
+  spot.addColorStop(1, 'rgba(0, 0, 0, 0)')
+  ctx.fillStyle = spot
+  ctx.fillRect(0, 0, width, height)
+
+  // Subtle architectural contrast diagonal shadow bars
+  ctx.save()
+  ctx.fillStyle = isDarkTheme ? 'rgba(0, 0, 0, 0.18)' : 'rgba(15, 23, 42, 0.045)'
+  ctx.beginPath()
+  ctx.moveTo(0, height * 0.28)
+  ctx.lineTo(width * 0.4, 0)
+  ctx.lineTo(width * 0.56, 0)
+  ctx.lineTo(0, height * 0.42)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+
+  // Authentic fine simplex-noise cinema grain
+  applyFilmGrainOverlay(ctx, width, height, isDarkTheme, isDarkTheme ? 0.72 : 0.48, timeSec)
+
+  // Deep high-contrast vignette
+  const vignette = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.46,
+    Math.min(width, height) * 0.2,
+    width * 0.5,
+    height * 0.5,
+    Math.max(width, height) * 0.76,
+  )
+  vignette.addColorStop(0, 'rgba(0, 0, 0, 0)')
+  vignette.addColorStop(0.62, isDarkTheme ? 'rgba(0, 0, 0, 0.28)' : 'rgba(15, 23, 42, 0.08)')
+  vignette.addColorStop(
+    1,
+    isDarkTheme ? 'rgba(0, 0, 0, 0.84)' : 'rgba(15, 23, 42, 0.3)',
+  )
+  ctx.fillStyle = vignette
+  ctx.fillRect(0, 0, width, height)
+}
+
 function drawBackdrop(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -656,57 +1677,27 @@ function drawBackdrop(
   g: number,
   b: number,
   isDarkTheme: boolean,
+  background: PosterBackgroundId = DEFAULT_POSTER_BACKGROUND_ID,
+  timeSec = 0,
+  loopDurationSec = POSTER_CLIP_DURATION_SEC,
 ) {
-  const bgBase = ctx.createLinearGradient(0, 0, width, height)
-  if (isDarkTheme) {
-    bgBase.addColorStop(
-      0,
-      `rgb(${Math.round(r * 0.24 + 8)}, ${Math.round(g * 0.24 + 10)}, ${Math.round(b * 0.24 + 14)})`,
-    )
-    bgBase.addColorStop(0.5, '#0c0d12')
-    bgBase.addColorStop(
-      1,
-      `rgb(${Math.round(r * 0.18 + 10)}, ${Math.round(g * 0.16 + 10)}, ${Math.round(b * 0.26 + 16)})`,
-    )
-  } else {
-    bgBase.addColorStop(
-      0,
-      `rgb(${Math.round(238 + r * 0.06)}, ${Math.round(241 + g * 0.06)}, ${Math.round(246 + b * 0.04)})`,
-    )
-    bgBase.addColorStop(0.55, '#eef2f6')
-    bgBase.addColorStop(
-      1,
-      `rgb(${Math.round(224 + r * 0.1)}, ${Math.round(228 + g * 0.1)}, ${Math.round(236 + b * 0.1)})`,
-    )
+  switch (background) {
+    case 'aurora':
+      drawAuroraBackdrop(ctx, width, height, r, g, b, isDarkTheme, timeSec, loopDurationSec)
+      return
+    case 'grid':
+      drawGridBackdrop(ctx, width, height, r, g, b, timeSec, loopDurationSec)
+      return
+    case 'bokeh':
+      drawBokehBackdrop(ctx, width, height, r, g, b, isDarkTheme, timeSec, loopDurationSec)
+      return
+    case 'noir':
+      drawNoirBackdrop(ctx, width, height, r, g, b, isDarkTheme, timeSec, loopDurationSec)
+      return
+    case 'ambient':
+    default:
+      drawAmbientBackdrop(ctx, width, height, r, g, b, isDarkTheme, timeSec, loopDurationSec)
   }
-  ctx.fillStyle = bgBase
-  ctx.fillRect(0, 0, width, height)
-
-  const glowA = ctx.createRadialGradient(
-    width * 0.18,
-    height * 0.16,
-    0,
-    width * 0.18,
-    height * 0.16,
-    width * 0.62,
-  )
-  glowA.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${isDarkTheme ? 0.34 : 0.26})`)
-  glowA.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
-  ctx.fillStyle = glowA
-  ctx.fillRect(0, 0, width, height)
-
-  const glowB = ctx.createRadialGradient(
-    width * 0.86,
-    height * 0.86,
-    0,
-    width * 0.86,
-    height * 0.86,
-    width * 0.56,
-  )
-  glowB.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${isDarkTheme ? 0.26 : 0.18})`)
-  glowB.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
-  ctx.fillStyle = glowB
-  ctx.fillRect(0, 0, width, height)
 }
 
 interface PreparedPosterLyrics {
@@ -829,6 +1820,77 @@ function drawEditorHeader(
   ctx.textBaseline = 'alphabetic'
 }
 
+function measureTopInkOffset(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  fontSize: number,
+): number {
+  const m = ctx.measureText(text) as TextMetrics & {
+    actualBoundingBoxAscent?: number
+  }
+  if (typeof m.actualBoundingBoxAscent === 'number' && Number.isFinite(m.actualBoundingBoxAscent)) {
+    return Math.max(0, Math.min(fontSize * 0.34, -m.actualBoundingBoxAscent))
+  }
+  return 0
+}
+
+function measureBottomInkOffset(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  fontSize: number,
+): number {
+  const m = ctx.measureText(text) as TextMetrics & {
+    actualBoundingBoxDescent?: number
+  }
+  if (typeof m.actualBoundingBoxDescent === 'number' && Number.isFinite(m.actualBoundingBoxDescent)) {
+    return Math.max(fontSize * 0.72, Math.min(fontSize * 1.12, m.actualBoundingBoxDescent))
+  }
+  return Math.round(fontSize * 0.92)
+}
+
+function drawAmbientClipParticles(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  r: number,
+  g: number,
+  b: number,
+  isDarkTheme: boolean,
+  timeSec: number,
+  loopDurationSec: number,
+) {
+  const angle = getLoopAngle(timeSec, loopDurationSec)
+  const rng = createSeededRng(0x55b9d1)
+  const count = 26
+  const coreR = clampByte(r * 0.45 + 140)
+  const coreG = clampByte(g * 0.45 + 140)
+  const coreB = clampByte(b * 0.45 + 140)
+
+  ctx.save()
+  for (let i = 0; i < count; i += 1) {
+    const baseX = rng() * width
+    const baseY = rng() * height
+    const radius = 1.4 + rng() * 3.4
+    const orbitX = (14 + rng() * 34) * (rng() > 0.5 ? 1 : -1)
+    const orbitY = (18 + rng() * 44) * (rng() > 0.5 ? 1 : -1)
+    const phase = rng() * Math.PI * 2
+    const x = baseX + Math.sin(angle + phase) * orbitX
+    const y = baseY + Math.cos(angle + phase) * orbitY
+    const twinkle = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(angle * 2 + phase * 1.7))
+    const alpha = (isDarkTheme ? 0.36 : 0.24) * twinkle
+
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, radius * 2.8)
+    grad.addColorStop(0, `rgba(${coreR}, ${coreG}, ${coreB}, ${alpha})`)
+    grad.addColorStop(0.45, `rgba(${r}, ${g}, ${b}, ${alpha * 0.45})`)
+    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
+    ctx.fillStyle = grad
+    ctx.beginPath()
+    ctx.arc(x, y, radius * 2.8, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
 function drawCodeBody(
   ctx: CanvasRenderingContext2D,
   params: {
@@ -844,6 +1906,10 @@ function drawCodeBody(
     closingLineNumber: number
     editorLanguage: EditorLanguage
     vars: EditorTheme['cssVars']
+    ambientRgb?: readonly [number, number, number]
+    activeVerseAlpha?: number
+    activeVerseOffsetY?: number
+    activeGlowStrength?: number
   },
 ) {
   const {
@@ -859,6 +1925,10 @@ function drawCodeBody(
     closingLineNumber,
     editorLanguage,
     vars,
+    ambientRgb,
+    activeVerseAlpha = 1,
+    activeVerseOffsetY = 0,
+    activeGlowStrength = 0,
   } = params
 
   const numColW = Math.max(30, lineNumDigits * Math.round(metrics.codeFontSize * 0.56))
@@ -957,11 +2027,23 @@ function drawCodeBody(
   ctx.fillStyle = vars['--editor-active-row-bg']
   ctx.fillRect(cardX, bandTop, cardW, metrics.activeBlockH)
 
+  if (ambientRgb && activeGlowStrength > 0.01) {
+    const [ar, ag, ab] = ambientRgb
+    const pulseGrad = ctx.createLinearGradient(cardX, bandTop, cardX + cardW, bandTop)
+    pulseGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${0.22 * activeGlowStrength})`)
+    pulseGrad.addColorStop(0.45, `rgba(${ar}, ${ag}, ${ab}, ${0.09 * activeGlowStrength})`)
+    pulseGrad.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`)
+    ctx.fillStyle = pulseGrad
+    ctx.fillRect(cardX, bandTop, cardW, metrics.activeBlockH)
+  }
+
   ctx.fillStyle = vars['--editor-active-bar']
   ctx.fillRect(cardX, bandTop, 4, metrics.activeBlockH)
 
-  let innerY = bandTop + metrics.bandPadY
+  let innerY = bandTop + metrics.bandPadY + activeVerseOffsetY
   metrics.selectedWrapped.forEach((item, lineIdx) => {
+    ctx.save()
+    ctx.globalAlpha = Math.max(0.05, Math.min(1, activeVerseAlpha))
     drawLineNumber(
       item.lineNumber,
       innerY + Math.round((metrics.lineH - lineNumFontSize) * 0.45),
@@ -969,6 +2051,10 @@ function drawCodeBody(
     )
 
     ctx.save()
+    if (ambientRgb && activeGlowStrength > 0.01) {
+      ctx.shadowColor = `rgba(${ambientRgb[0]}, ${ambientRgb[1]}, ${ambientRgb[2]}, ${0.55 * activeGlowStrength})`
+      ctx.shadowBlur = 16 * activeGlowStrength
+    }
     ctx.font = `600 ${metrics.codeFontSize}px ${MONO_FONT_STACK}`
     ctx.fillStyle = vars['--editor-string-active']
     item.rows.forEach((row, rowIdx) => {
@@ -1001,6 +2087,7 @@ function drawCodeBody(
       ctx.restore()
       innerY += item.translationRows.length * metrics.ctxLineH
     }
+    ctx.restore()
 
     if (lineIdx < metrics.selectedWrapped.length - 1) {
       innerY += metrics.selectedGap
@@ -1084,6 +2171,12 @@ function measureCanvasText(
   return ctx.measureText(text).width
 }
 
+interface VerseMotionState {
+  alpha: number
+  offsetY: number
+  glow: number
+}
+
 function renderClassicPoster(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -1092,6 +2185,7 @@ function renderClassicPoster(
   prepared: PreparedPosterLyrics,
   coverImage: HTMLImageElement | null,
   rgb: { r: number; g: number; b: number },
+  verseMotion: VerseMotionState,
 ) {
   const isPortrait = options.format === 'portrait'
   const vars = options.editorTheme.cssVars
@@ -1193,6 +2287,10 @@ function renderClassicPoster(
     closingLineNumber: prepared.closingLineNumber,
     editorLanguage: options.editorLanguage,
     vars,
+    ambientRgb: [rgb.r, rgb.g, rgb.b],
+    activeVerseAlpha: verseMotion.alpha,
+    activeVerseOffsetY: verseMotion.offsetY,
+    activeGlowStrength: verseMotion.glow,
   })
 
   // Footer metadata bar (no LyricDeck watermark)
@@ -1229,16 +2327,18 @@ function renderClassicPoster(
   const centerY = footerY + footerH / 2
   const hasArtist = Boolean(options.artist?.trim())
 
-  ctx.font = `700 ${titleFontSize}px ${SANS_FONT_STACK}`
+  ctx.font = `700 ${titleFontSize}px ${YOUTUBE_FONT_STACK}`
+  setCanvasLetterSpacing(ctx, TITLE_LETTER_SPACING)
   ctx.fillStyle = vars['--editor-text']
   ctx.fillText(
     truncateText(ctx, options.title || 'Pista sin título', metaMaxW),
     metaX,
     hasArtist ? centerY - (isPortrait ? 14 : 11) : centerY,
   )
+  setCanvasLetterSpacing(ctx, '0px')
 
   if (hasArtist) {
-    ctx.font = `400 ${artistFontSize}px ${SANS_FONT_STACK}`
+    ctx.font = `400 ${artistFontSize}px ${YOUTUBE_FONT_STACK}`
     ctx.fillStyle = vars['--editor-text-muted']
     ctx.fillText(
       truncateText(ctx, options.artist!.trim(), metaMaxW),
@@ -1261,6 +2361,7 @@ function renderSplitPoster(
   prepared: PreparedPosterLyrics,
   coverImage: HTMLImageElement | null,
   rgb: { r: number; g: number; b: number },
+  verseMotion: VerseMotionState,
 ) {
   const isPortrait = options.format === 'portrait'
   const vars = options.editorTheme.cssVars
@@ -1320,35 +2421,76 @@ function renderSplitPoster(
       measureCanvasText(ctx, text, weight, size, italic),
   })
 
-  // Measure sidebar metadata tightly below the flush square cover
+  // Measure sidebar metadata with symmetric visual ink spacing below the flush square cover
   const metaPadX = isPortrait ? 24 : 26
-  const metaPadTop = isPortrait ? 22 : 20
-  const metaPadBottom = isPortrait ? 22 : 20
-  const artistGap = 8
+  const metaVisualMargin = isPortrait ? 18 : 16
+  const artistGap = isPortrait ? 6 : 5
   const metaMaxW = sidebarW - metaPadX * 2
   const titleFontSize = isPortrait ? 26 : 25
-  const titleLineH = Math.round(titleFontSize * 1.24)
+  const titleLineH = Math.round(titleFontSize * 1.18)
   const artistFontSize = isPortrait ? 19 : 18
-  const artistLineH = Math.round(artistFontSize * 1.28)
+  const artistLineH = Math.round(artistFontSize * 1.18)
   const hasArtist = Boolean(options.artist?.trim())
 
-  ctx.font = `700 ${titleFontSize}px ${SANS_FONT_STACK}`
+  ctx.textBaseline = 'top'
+  ctx.font = `700 ${titleFontSize}px ${YOUTUBE_FONT_STACK}`
+  setCanvasLetterSpacing(ctx, TITLE_LETTER_SPACING)
   const titleRows = wrapText(ctx, options.title || 'Pista sin título', metaMaxW).slice(
     0,
     isPortrait ? 3 : 2,
   )
+  const renderedTitleRows = titleRows.map((row, idx) =>
+    idx === titleRows.length - 1 ? truncateText(ctx, row, metaMaxW) : row,
+  )
+  const titleTopInkOffset = measureTopInkOffset(
+    ctx,
+    renderedTitleRows[0] ?? '',
+    titleFontSize,
+  )
+  const lastTitleInkBottom = measureBottomInkOffset(
+    ctx,
+    renderedTitleRows[renderedTitleRows.length - 1] ?? '',
+    titleFontSize,
+  )
+  setCanvasLetterSpacing(ctx, '0px')
+
   const artistRows = hasArtist
     ? (() => {
-        ctx.font = `400 ${artistFontSize}px ${SANS_FONT_STACK}`
+        ctx.font = `400 ${artistFontSize}px ${YOUTUBE_FONT_STACK}`
         return wrapText(ctx, options.artist!.trim(), metaMaxW).slice(0, 2)
       })()
     : []
+  const renderedArtistRows = artistRows.map((row, idx) =>
+    idx === artistRows.length - 1 ? truncateText(ctx, row, metaMaxW) : row,
+  )
+  const lastArtistInkBottom =
+    renderedArtistRows.length > 0
+      ? (() => {
+          ctx.font = `400 ${artistFontSize}px ${YOUTUBE_FONT_STACK}`
+          return measureBottomInkOffset(
+            ctx,
+            renderedArtistRows[renderedArtistRows.length - 1] ?? '',
+            artistFontSize,
+          )
+        })()
+      : 0
 
-  const sidebarMetaH =
-    metaPadTop +
-    titleRows.length * titleLineH +
-    (artistRows.length > 0 ? artistGap + artistRows.length * artistLineH : 0) +
-    metaPadBottom
+  const metaContentInkH =
+    renderedArtistRows.length > 0
+      ? (renderedTitleRows.length - 1) * titleLineH +
+        titleLineH +
+        artistGap +
+        (renderedArtistRows.length - 1) * artistLineH +
+        lastArtistInkBottom
+      : (renderedTitleRows.length - 1) * titleLineH + lastTitleInkBottom
+
+  const dividerH = 1
+  const sidebarMetaH = Math.ceil(
+    dividerH +
+      metaVisualMargin +
+      Math.max(0, metaContentInkH - titleTopInkOffset) +
+      metaVisualMargin,
+  )
 
   const naturalSidebarH = sidebarW + sidebarMetaH
   const sidebarH = Math.min(maxStageH, naturalSidebarH)
@@ -1393,14 +2535,14 @@ function renderSplitPoster(
   ctx.fillRect(sidebarX, sidebarY, sidebarW, sidebarH)
 
   // Cover flush with top, left, and right edges of sidebar
-  const coverH = Math.min(sidebarW, sidebarH - sidebarMetaH)
+  const coverH = Math.max(120, Math.min(sidebarW, sidebarH - sidebarMetaH))
   drawCoverSurface(
     ctx,
     coverImage,
     sidebarX,
     sidebarY,
     sidebarW,
-    Math.max(120, coverH),
+    coverH,
     rgb.r,
     rgb.g,
     rgb.b,
@@ -1409,35 +2551,29 @@ function renderSplitPoster(
 
   // Hairline divider separating cover from metadata
   ctx.fillStyle = vars['--editor-border-subtle']
-  ctx.fillRect(sidebarX, sidebarY + Math.max(120, coverH), sidebarW, 1)
+  ctx.fillRect(sidebarX, sidebarY + coverH, sidebarW, dividerH)
 
-  // Title & Artist below cover
-  const metaStartY = sidebarY + Math.max(120, coverH) + metaPadTop
+  // Title & Artist symmetrically framed between divider and bottom edge
+  const metaStartY =
+    sidebarY + coverH + dividerH + metaVisualMargin - titleTopInkOffset
   const metaX = sidebarX + metaPadX
 
   ctx.textBaseline = 'top'
-  ctx.font = `700 ${titleFontSize}px ${SANS_FONT_STACK}`
+  ctx.font = `700 ${titleFontSize}px ${YOUTUBE_FONT_STACK}`
+  setCanvasLetterSpacing(ctx, TITLE_LETTER_SPACING)
   ctx.fillStyle = vars['--editor-text']
-  titleRows.forEach((row, idx) => {
-    const isLastRow = idx === titleRows.length - 1
-    ctx.fillText(
-      isLastRow ? truncateText(ctx, row, metaMaxW) : row,
-      metaX,
-      metaStartY + idx * titleLineH,
-    )
+  renderedTitleRows.forEach((row, idx) => {
+    ctx.fillText(row, metaX, metaStartY + idx * titleLineH)
   })
+  setCanvasLetterSpacing(ctx, '0px')
 
-  if (artistRows.length > 0) {
-    const artistStartY = metaStartY + titleRows.length * titleLineH + artistGap
-    ctx.font = `400 ${artistFontSize}px ${SANS_FONT_STACK}`
+  if (renderedArtistRows.length > 0) {
+    const artistStartY =
+      metaStartY + renderedTitleRows.length * titleLineH + artistGap
+    ctx.font = `400 ${artistFontSize}px ${YOUTUBE_FONT_STACK}`
     ctx.fillStyle = vars['--editor-text-muted']
-    artistRows.forEach((row, idx) => {
-      const isLastRow = idx === artistRows.length - 1
-      ctx.fillText(
-        isLastRow ? truncateText(ctx, row, metaMaxW) : row,
-        metaX,
-        artistStartY + idx * artistLineH,
-      )
+    renderedArtistRows.forEach((row, idx) => {
+      ctx.fillText(row, metaX, artistStartY + idx * artistLineH)
     })
   }
 
@@ -1487,6 +2623,10 @@ function renderSplitPoster(
     closingLineNumber: prepared.closingLineNumber,
     editorLanguage: options.editorLanguage,
     vars,
+    ambientRgb: [rgb.r, rgb.g, rgb.b],
+    activeVerseAlpha: verseMotion.alpha,
+    activeVerseOffsetY: verseMotion.offsetY,
+    activeGlowStrength: verseMotion.glow,
   })
 
   ctx.restore()
@@ -1498,25 +2638,357 @@ export function renderPosterToCanvas(
   canvas: HTMLCanvasElement,
   options: PosterRenderOptions,
   coverImage: HTMLImageElement | null,
+  motionOverrides?: {
+    particles?: boolean
+    animateVerse?: boolean
+  },
 ) {
   const { width, height } = POSTER_DIMENSIONS[options.format]
   const isDarkTheme = options.editorTheme.tone === 'dark'
   const rgb = parseRgbTriplet(options.ambientRgb, DEFAULT_DARK_AMBIENT_RGB)
   const layout: PosterLayout = options.layout ?? 'classic'
+  const background: PosterBackgroundId =
+    options.background ?? DEFAULT_POSTER_BACKGROUND_ID
+  const timeSec =
+    typeof options.timeSec === 'number' && Number.isFinite(options.timeSec)
+      ? Math.max(0, options.timeSec)
+      : 0
+  const loopDurationSec =
+    typeof options.loopDurationSec === 'number' &&
+    Number.isFinite(options.loopDurationSec) &&
+    options.loopDurationSec > 0
+      ? options.loopDurationSec
+      : POSTER_CLIP_DURATION_SEC
 
-  canvas.width = width
-  canvas.height = height
+  if (canvas.width !== width) canvas.width = width
+  if (canvas.height !== height) canvas.height = height
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
-  drawBackdrop(ctx, width, height, rgb.r, rgb.g, rgb.b, isDarkTheme)
+  drawBackdrop(
+    ctx,
+    width,
+    height,
+    rgb.r,
+    rgb.g,
+    rgb.b,
+    isDarkTheme,
+    background,
+    timeSec,
+    loopDurationSec,
+  )
+
+  if (motionOverrides?.particles) {
+    drawAmbientClipParticles(
+      ctx,
+      width,
+      height,
+      rgb.r,
+      rgb.g,
+      rgb.b,
+      isDarkTheme,
+      timeSec,
+      loopDurationSec,
+    )
+  }
+
+  let verseMotion: VerseMotionState = { alpha: 1, offsetY: 0, glow: 0 }
+  if (motionOverrides?.animateVerse) {
+    const enterProgress = Math.min(1, timeSec / 0.72)
+    const easedEnter = 1 - Math.pow(1 - enterProgress, 3)
+    const angle = getLoopAngle(timeSec, loopDurationSec)
+    const glowPulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(angle))
+    verseMotion = {
+      alpha: 0.25 + 0.75 * easedEnter,
+      offsetY: (1 - easedEnter) * 10,
+      glow: glowPulse,
+    }
+  }
 
   const prepared = preparePosterLyrics(options)
 
   if (layout === 'split') {
-    renderSplitPoster(ctx, width, height, options, prepared, coverImage, rgb)
+    renderSplitPoster(
+      ctx,
+      width,
+      height,
+      options,
+      prepared,
+      coverImage,
+      rgb,
+      verseMotion,
+    )
   } else {
-    renderClassicPoster(ctx, width, height, options, prepared, coverImage, rgb)
+    renderClassicPoster(
+      ctx,
+      width,
+      height,
+      options,
+      prepared,
+      coverImage,
+      rgb,
+      verseMotion,
+    )
+  }
+}
+
+export function getPreferredWebmMimeType(): string | null {
+  if (typeof MediaRecorder === 'undefined') return null
+  if (typeof MediaRecorder.isTypeSupported !== 'function') {
+    return 'video/webm'
+  }
+  for (const mime of WEBM_MIME_CANDIDATES) {
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) return mime
+    } catch {
+      // Ignore probe error and keep checking fallbacks
+    }
+  }
+  return null
+}
+
+export function isWebmExportSupported(): boolean {
+  if (typeof document === 'undefined' || typeof MediaRecorder === 'undefined') {
+    return false
+  }
+  try {
+    const probe = document.createElement('canvas')
+    if (typeof probe.captureStream !== 'function') return false
+    return getPreferredWebmMimeType() !== null
+  } catch {
+    return false
+  }
+}
+
+export async function exportPosterWebm(
+  options: PosterVideoExportOptions,
+): Promise<PosterExportResult> {
+  const slug = toSlugFilename(options.title, '').replace(/\.$/, '') || 'lyric'
+  const filename = `${slug}-clip-${options.format === 'portrait' ? '4x5' : '16x9'}.webm`
+  const durationSec = Math.max(
+    2,
+    Math.min(12, options.durationSec ?? POSTER_CLIP_DURATION_SEC),
+  )
+  const fps = Math.max(15, Math.min(60, options.fps ?? POSTER_CLIP_FPS))
+
+  if (options.signal?.aborted) {
+    return { ok: false, filename, usedCoverFallback: false, cancelled: true }
+  }
+
+  let stream: MediaStream | null = null
+  let recorder: MediaRecorder | null = null
+  let rafId: number | null = null
+
+  const stopAll = () => {
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId)
+      rafId = null
+    }
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop()
+      } catch {
+        // Ignore stop errors
+      }
+    }
+    if (stream) {
+      for (const track of stream.getTracks()) {
+        try {
+          track.stop()
+        } catch {
+          // Ignore track stop errors
+        }
+      }
+      stream = null
+    }
+  }
+
+  try {
+    if (typeof document === 'undefined' || typeof MediaRecorder === 'undefined') {
+      return {
+        ok: false,
+        filename,
+        usedCoverFallback: false,
+        error: 'Tu navegador no soporta grabación de video WebM.',
+      }
+    }
+
+    const mimeType = getPreferredWebmMimeType()
+    if (!mimeType) {
+      return {
+        ok: false,
+        filename,
+        usedCoverFallback: false,
+        error: 'Tu navegador no soporta el formato WebM (VP9/VP8).',
+      }
+    }
+
+    await ensurePosterFontsReady()
+    if (options.signal?.aborted) {
+      return { ok: false, filename, usedCoverFallback: false, cancelled: true }
+    }
+
+    const coverImage = await loadCoverImageSafe(options.coverUrl)
+    const usedCoverFallback = Boolean(options.coverUrl && !coverImage)
+    if (options.signal?.aborted) {
+      return { ok: false, filename, usedCoverFallback, cancelled: true }
+    }
+
+    const canvas = document.createElement('canvas')
+    if (typeof canvas.captureStream !== 'function') {
+      return {
+        ok: false,
+        filename,
+        usedCoverFallback,
+        error: 'Este navegador no soporta captura de video desde canvas.',
+      }
+    }
+
+    let safeCover: HTMLImageElement | null = coverImage
+    const renderFrameAt = (timeSec: number) => {
+      renderPosterToCanvas(
+        canvas,
+        {
+          ...options,
+          timeSec,
+          loopDurationSec: durationSec,
+        },
+        safeCover,
+        { particles: true, animateVerse: true },
+      )
+    }
+
+    // Pre-draw frame 0 before starting the recorder
+    renderFrameAt(0)
+
+    try {
+      stream = canvas.captureStream(fps)
+    } catch {
+      // Fallback without external cover image if canvas became tainted
+      safeCover = null
+      renderFrameAt(0)
+      stream = canvas.captureStream(fps)
+    }
+
+    const chunks: BlobPart[] = []
+    try {
+      recorder = new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: 6_000_000,
+      })
+    } catch {
+      recorder = new MediaRecorder(stream)
+    }
+
+    const recordedBlob = await new Promise<Blob>((resolve, reject) => {
+      let finished = false
+      const cleanupAbort = () => {
+        options.signal?.removeEventListener('abort', handleAbort)
+      }
+      const handleAbort = () => {
+        if (finished) return
+        finished = true
+        stopAll()
+        cleanupAbort()
+        reject(new DOMException('Exportación cancelada', 'AbortError'))
+      }
+
+      options.signal?.addEventListener('abort', handleAbort, { once: true })
+
+      recorder!.ondataavailable = (event: BlobEvent) => {
+        if (event.data && event.data.size > 0) {
+          chunks.push(event.data)
+        }
+      }
+
+      recorder!.onerror = () => {
+        if (finished) return
+        finished = true
+        cleanupAbort()
+        reject(new Error('No se pudo codificar el clip de video WebM.'))
+      }
+
+      recorder!.onstop = () => {
+        if (finished) return
+        finished = true
+        cleanupAbort()
+        const finalType = recorder?.mimeType || mimeType || 'video/webm'
+        const blob = new Blob(chunks, { type: finalType })
+        if (blob.size <= 0) {
+          reject(new Error('El archivo WebM generado está vacío.'))
+          return
+        }
+        resolve(blob)
+      }
+
+      recorder!.start(250)
+      const startMs = performance.now()
+      const totalMs = durationSec * 1000
+      const frameIntervalMs = 1000 / fps
+      let lastDrawMs = startMs - frameIntervalMs
+
+      const step = (now: number) => {
+        if (finished) return
+        const elapsedMs = now - startMs
+        const elapsedSec = Math.min(durationSec, elapsedMs / 1000)
+
+        if (now - lastDrawMs >= frameIntervalMs * 0.85 || elapsedMs >= totalMs) {
+          lastDrawMs = now
+          renderFrameAt(elapsedSec)
+          options.onProgress?.(
+            Math.min(1, elapsedMs / totalMs),
+            elapsedSec,
+            durationSec,
+          )
+        }
+
+        if (elapsedMs >= totalMs) {
+          rafId = null
+          if (recorder && recorder.state !== 'inactive') {
+            recorder.stop()
+          }
+          return
+        }
+        rafId = window.requestAnimationFrame(step)
+      }
+
+      options.onProgress?.(0, 0, durationSec)
+      rafId = window.requestAnimationFrame(step)
+    })
+
+    stopAll()
+
+    const url = URL.createObjectURL(recordedBlob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = filename
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url)
+    }, 1500)
+
+    return {
+      ok: true,
+      filename,
+      usedCoverFallback: usedCoverFallback || (Boolean(options.coverUrl) && safeCover === null),
+    }
+  } catch (err) {
+    stopAll()
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { ok: false, filename, usedCoverFallback: false, cancelled: true }
+    }
+    return {
+      ok: false,
+      filename,
+      usedCoverFallback: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'No se pudo exportar el clip animado WebM.',
+    }
   }
 }
 
@@ -1539,9 +3011,7 @@ export async function exportPosterPng(
   const filename = `${slug}-poster-${options.format === 'portrait' ? '4x5' : '16x9'}.png`
 
   try {
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
-      await document.fonts.ready.catch(() => {})
-    }
+    await ensurePosterFontsReady()
 
     const coverImage = await loadCoverImageSafe(options.coverUrl)
     const usedCoverFallback = Boolean(options.coverUrl && !coverImage)

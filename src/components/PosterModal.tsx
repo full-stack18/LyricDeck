@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   ChevronLeft,
   ChevronRight,
+  Film,
   ImageDown,
   LayoutPanelLeft,
   Loader2,
@@ -21,14 +22,24 @@ import type { EditorLanguage } from '../config/editorLanguages'
 import type { EditorTheme } from '../config/editorThemes'
 import type { LyricLine } from '../utils/lrcParser'
 import {
+  ensurePosterFontsReady,
   exportPosterPng,
+  exportPosterWebm,
+  getPosterBackground,
+  isWebmExportSupported,
   loadCoverImageSafe,
+  loadPosterBackground,
   loadPosterLayout,
   MAX_POSTER_LINE_COUNT,
+  POSTER_BACKGROUNDS,
+  POSTER_CLIP_DURATION_SEC,
+  POSTER_CLIP_FPS,
   POSTER_DIMENSIONS,
   renderPosterToCanvas,
   resolvePosterSelection,
+  savePosterBackground,
   savePosterLayout,
+  type PosterBackgroundId,
   type PosterFormat,
   type PosterLayout,
 } from '../utils/posterGenerator'
@@ -47,6 +58,7 @@ export interface PosterModalProps {
   editorTheme: EditorTheme
   editorLanguage: EditorLanguage
   onExported: (filename: string, usedCoverFallback: boolean) => void
+  onVideoExported?: (filename: string, usedCoverFallback: boolean) => void
   onError: (message: string) => void
   onClose: () => void
 }
@@ -74,6 +86,7 @@ interface PosterDialogProps {
   editorTheme: EditorTheme
   editorLanguage: EditorLanguage
   onExported: (filename: string, usedCoverFallback: boolean) => void
+  onVideoExported?: (filename: string, usedCoverFallback: boolean) => void
   onError: (message: string) => void
   onClose: () => void
 }
@@ -90,6 +103,7 @@ function PosterDialog({
   editorTheme,
   editorLanguage,
   onExported,
+  onVideoExported,
   onError,
   onClose,
 }: PosterDialogProps) {
@@ -106,14 +120,25 @@ function PosterDialog({
   const [selectedIndex, setSelectedIndex] = useState(defaultIndex)
   const [lineCount, setLineCount] = useState(1)
   const [layout, setLayout] = useState<PosterLayout>(loadPosterLayout)
+  const [background, setBackground] =
+    useState<PosterBackgroundId>(loadPosterBackground)
   const [format, setFormat] = useState<PosterFormat>('portrait')
   const [includeContext, setIncludeContext] = useState(true)
   const [includeTranslation, setIncludeTranslation] = useState(
     showTranslation && hasTranslations,
   )
+  const [fontsVersion, setFontsVersion] = useState(0)
   const [isExporting, setIsExporting] = useState(false)
+  const [isExportingVideo, setIsExportingVideo] = useState(false)
+  const [videoProgress, setVideoProgress] = useState(0)
+  const [videoSupported] = useState(() => isWebmExportSupported())
   const [coverImage, setCoverImage] = useState<HTMLImageElement | null>(null)
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const videoAbortRef = useRef<AbortController | null>(null)
+  const activeBackground = useMemo(
+    () => getPosterBackground(background),
+    [background],
+  )
 
   const selection = useMemo(
     () => resolvePosterSelection(lines.length, selectedIndex, lineCount),
@@ -127,6 +152,18 @@ function PosterDialog({
     const endLabel = String(selection.endIndex + 1).padStart(2, '0')
     return `${startLabel}–${endLabel}`
   }, [lines.length, selection.startIndex, selection.endIndex, selection.count])
+
+  useEffect(() => {
+    let cancelled = false
+    void ensurePosterFontsReady().then(() => {
+      if (!cancelled) {
+        setFontsVersion((prev) => prev + 1)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -145,6 +182,7 @@ function PosterDialog({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
+        videoAbortRef.current?.abort()
         onClose()
       }
     }
@@ -153,34 +191,69 @@ function PosterDialog({
   }, [onClose])
 
   useEffect(() => {
+    return () => {
+      videoAbortRef.current?.abort()
+    }
+  }, [])
+
+  useEffect(() => {
     const canvas = previewCanvasRef.current
     if (!canvas) return
 
-    renderPosterToCanvas(
-      canvas,
-      {
-        lines,
-        selectedIndex: selection.startIndex,
-        lineCount: selection.count,
-        layout,
-        translations,
-        showTranslation: includeTranslation,
-        includeContext,
-        title,
-        artist,
-        coverUrl,
-        ambientRgb,
-        editorTheme,
-        editorLanguage,
-        format,
-      },
-      coverImage,
-    )
+    const baseOptions = {
+      lines,
+      selectedIndex: selection.startIndex,
+      lineCount: selection.count,
+      layout,
+      background,
+      translations,
+      showTranslation: includeTranslation,
+      includeContext,
+      title,
+      artist,
+      coverUrl,
+      ambientRgb,
+      editorTheme,
+      editorLanguage,
+      format,
+      loopDurationSec: POSTER_CLIP_DURATION_SEC,
+    }
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+
+    // Render crisp initial frame immediately
+    renderPosterToCanvas(canvas, { ...baseOptions, timeSec: 0 }, coverImage)
+
+    if (reducedMotion || typeof window === 'undefined') return
+
+    let rafId = 0
+    const startMs = performance.now()
+    let lastDrawMs = startMs
+
+    const tick = (now: number) => {
+      if (now - lastDrawMs >= 42) {
+        lastDrawMs = now
+        const timeSec =
+          ((now - startMs) / 1000) % POSTER_CLIP_DURATION_SEC
+        renderPosterToCanvas(
+          canvas,
+          { ...baseOptions, timeSec },
+          coverImage,
+        )
+      }
+      rafId = window.requestAnimationFrame(tick)
+    }
+
+    rafId = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(rafId)
   }, [
     lines,
     selection.startIndex,
     selection.count,
     layout,
+    background,
     translations,
     includeTranslation,
     includeContext,
@@ -192,11 +265,17 @@ function PosterDialog({
     editorLanguage,
     format,
     coverImage,
+    fontsVersion,
   ])
 
   const handleSelectLayout = (nextLayout: PosterLayout) => {
     setLayout(nextLayout)
     savePosterLayout(nextLayout)
+  }
+
+  const handleSelectBackground = (nextBackground: PosterBackgroundId) => {
+    setBackground(nextBackground)
+    savePosterBackground(nextBackground)
   }
 
   const handleSelectLineCount = (nextCount: number) => {
@@ -207,13 +286,14 @@ function PosterDialog({
   }
 
   const handleDownload = async () => {
-    if (isExporting) return
+    if (isExporting || isExportingVideo) return
     setIsExporting(true)
     const result = await exportPosterPng({
       lines,
       selectedIndex: selection.startIndex,
       lineCount: selection.count,
       layout,
+      background,
       translations,
       showTranslation: includeTranslation,
       includeContext,
@@ -224,6 +304,7 @@ function PosterDialog({
       editorTheme,
       editorLanguage,
       format,
+      timeSec: 0,
     })
     setIsExporting(false)
 
@@ -232,6 +313,66 @@ function PosterDialog({
       onClose()
     } else {
       onError(result.error ?? 'No se pudo descargar el poster PNG.')
+    }
+  }
+
+  const handleExportVideo = async () => {
+    if (isExporting || isExportingVideo) return
+    if (!videoSupported) {
+      onError('Tu navegador no soporta exportar video WebM.')
+      return
+    }
+
+    const controller = new AbortController()
+    videoAbortRef.current = controller
+    setIsExportingVideo(true)
+    setVideoProgress(0)
+
+    try {
+      const result = await exportPosterWebm({
+        lines,
+        selectedIndex: selection.startIndex,
+        lineCount: selection.count,
+        layout,
+        background,
+        translations,
+        showTranslation: includeTranslation,
+        includeContext,
+        title,
+        artist,
+        coverUrl,
+        ambientRgb,
+        editorTheme,
+        editorLanguage,
+        format,
+        durationSec: POSTER_CLIP_DURATION_SEC,
+        fps: POSTER_CLIP_FPS,
+        signal: controller.signal,
+        onProgress: (progress) => {
+          setVideoProgress(progress)
+        },
+      })
+
+      if (result.cancelled) return
+
+      if (result.ok) {
+        if (onVideoExported) {
+          onVideoExported(result.filename, result.usedCoverFallback)
+        } else {
+          onExported(result.filename, result.usedCoverFallback)
+        }
+        onClose()
+      } else {
+        onError(result.error ?? 'No se pudo exportar el clip animado WebM.')
+      }
+    } catch {
+      onError('Tu navegador no pudo completar la exportación WebM.')
+    } finally {
+      if (videoAbortRef.current === controller) {
+        videoAbortRef.current = null
+      }
+      setIsExportingVideo(false)
+      setVideoProgress(0)
     }
   }
 
@@ -264,7 +405,7 @@ function PosterDialog({
             <p className="truncate text-[11px] text-slate-500 dark:text-[#8c8c8c]">
               {editorTheme.name} · {editorLanguage.name} ·{' '}
               {layout === 'split' ? 'Lateral' : 'Clásico'} ·{' '}
-              {POSTER_DIMENSIONS[format].label}
+              {activeBackground.name} · {POSTER_DIMENSIONS[format].label}
             </p>
           </div>
         </div>
@@ -387,6 +528,38 @@ function PosterDialog({
           </div>
         )}
 
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <span className="text-[11px] font-medium text-slate-600 dark:text-[#8c8c8c]">
+            Fondo
+          </span>
+          <div
+            role="group"
+            aria-label="Fondo del poster"
+            className="flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-100 p-0.5 dark:border-[#2e2e2e] dark:bg-[#141414]"
+          >
+            {POSTER_BACKGROUNDS.map((preset) => {
+              const isSelected = background === preset.id
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  title={preset.description}
+                  aria-pressed={isSelected}
+                  onClick={() => handleSelectBackground(preset.id)}
+                  className={[
+                    'cursor-pointer rounded-[9px] px-2.5 py-1 text-[11px] font-medium transition-colors duration-140',
+                    isSelected
+                      ? 'bg-white text-sky-800 shadow-xs dark:bg-[#2a2d2e] dark:text-[#e5e5e5]'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-[#8c8c8c] dark:hover:text-[#d4d4d4]',
+                  ].join(' ')}
+                >
+                  {preset.name}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <div
@@ -490,29 +663,83 @@ function PosterDialog({
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200/80 bg-slate-50/70 px-4 py-3 dark:border-[#2b2b2b] dark:bg-[#161616]">
-        <button
-          type="button"
-          onClick={onClose}
-          className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-[background-color,transform] duration-150 hover:bg-slate-50 active:scale-[0.96] dark:border-[#303030] dark:bg-[#1e1e1e] dark:text-[#d4d4d4] dark:hover:bg-[#2a2d2e]"
-        >
-          Cancelar
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            void handleDownload()
-          }}
-          disabled={isExporting}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white transition-[background-color,transform] duration-150 hover:bg-slate-800 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#e5e5e5] dark:text-[#121212] dark:hover:bg-white"
-        >
-          {isExporting ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-          ) : (
-            <ImageDown className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          <span>{isExporting ? 'Generando...' : 'Descargar PNG'}</span>
-        </button>
+      <div className="shrink-0 border-t border-slate-200/80 bg-slate-50/70 dark:border-[#2b2b2b] dark:bg-[#161616]">
+        {isExportingVideo && (
+          <div className="px-4 pt-2.5">
+            <div className="flex items-center justify-between text-[10.5px] font-medium text-slate-600 dark:text-[#a8a8a8]">
+              <span className="inline-flex items-center gap-1.5">
+                <Loader2 className="h-3 w-3 animate-spin text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                Renderizando clip en bucle ({POSTER_CLIP_DURATION_SEC}s · {POSTER_CLIP_FPS} fps)
+              </span>
+              <span className="mono-code tabular-nums text-slate-800 dark:text-[#e5e5e5]">
+                {Math.round(videoProgress * 100)}%
+              </span>
+            </div>
+            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-200/90 dark:bg-white/10">
+              <div
+                className="h-full origin-left rounded-full transition-[transform] duration-150 ease-[var(--ease-out)]"
+                style={{
+                  transform: `scaleX(${Math.max(0.02, Math.min(1, videoProgress))})`,
+                  backgroundColor: `rgb(${ambientRgb})`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-end gap-2 px-4 py-3">
+          <button
+            type="button"
+            onClick={() => {
+              videoAbortRef.current?.abort()
+              onClose()
+            }}
+            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-[background-color,transform] duration-150 hover:bg-slate-50 active:scale-[0.96] dark:border-[#303030] dark:bg-[#1e1e1e] dark:text-[#d4d4d4] dark:hover:bg-[#2a2d2e]"
+          >
+            {isExportingVideo ? 'Cancelar clip' : 'Cancelar'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              void handleExportVideo()
+            }}
+            disabled={isExporting || isExportingVideo}
+            title={
+              videoSupported
+                ? `Exportar clip animado en bucle (${POSTER_CLIP_DURATION_SEC}s, WebM)`
+                : 'Exportación WebM no soportada en este navegador'
+            }
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 transition-[background-color,border-color,transform] duration-150 hover:border-sky-500/45 hover:bg-sky-50/70 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#3a3a3a] dark:bg-[#222222] dark:text-[#e5e5e5] dark:hover:border-sky-400/50 dark:hover:bg-[#2c2c2c]"
+          >
+            {isExportingVideo ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Film className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+            )}
+            <span>
+              {isExportingVideo
+                ? `Grabando ${Math.round(videoProgress * 100)}%`
+                : 'Exportar Video (.webm)'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              void handleDownload()
+            }}
+            disabled={isExporting || isExportingVideo}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white transition-[background-color,transform] duration-150 hover:bg-slate-800 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#e5e5e5] dark:text-[#121212] dark:hover:bg-white"
+          >
+            {isExporting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <ImageDown className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{isExporting ? 'Generando...' : 'Descargar PNG'}</span>
+          </button>
+        </div>
       </div>
     </motion.div>
   )
@@ -544,6 +771,7 @@ export function PosterModal(props: PosterModalProps) {
             editorTheme={props.editorTheme}
             editorLanguage={props.editorLanguage}
             onExported={props.onExported}
+            onVideoExported={props.onVideoExported}
             onError={props.onError}
             onClose={props.onClose}
           />

@@ -9,7 +9,15 @@ import {
   type CSSProperties,
 } from 'react'
 import { MotionConfig, motion } from 'motion/react'
-import { Maximize2, Minimize2, Monitor, Smartphone, X } from 'lucide-react'
+import {
+  AudioLines,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  SlidersHorizontal,
+  Smartphone,
+  X,
+} from 'lucide-react'
 import { AmbientParticlesCanvas } from './components/AmbientParticlesCanvas'
 import { AppHeader } from './components/AppHeader'
 import { ControlBar } from './components/ControlBar'
@@ -18,6 +26,8 @@ import { LyricsStage, type LyricsStageMode } from './components/LyricsStage'
 import { MarqueeText } from './components/MarqueeText'
 import { RecordingEffectSelector } from './components/RecordingEffectSelector'
 import { RotateDeviceOverlay } from './components/RotateDeviceOverlay'
+import { SeekBar } from './components/SeekBar'
+import { StylePickerPopover } from './components/StylePickerPopover'
 import {
   ToastContainer,
   type ToastItem,
@@ -66,6 +76,18 @@ import {
   saveRecordingEffectId,
   type RecordingEffectId,
 } from './config/recordingEffects'
+import {
+  loadSeekBarStyleId,
+  saveSeekBarStyleId,
+  SEEKBAR_STYLES,
+  type SeekBarStyleId,
+} from './config/seekBarStyles'
+import {
+  loadVisualizerStyleId,
+  saveVisualizerStyleId,
+  VISUALIZER_STYLES,
+  type VisualizerStyleId,
+} from './config/visualizerStyles'
 import { demoLyrics } from './data/demoLyrics'
 import { useTheme } from './hooks/useTheme'
 import { fetchCoverArt } from './utils/coverArt'
@@ -111,7 +133,6 @@ import {
   loadSyncOffset,
   saveSyncOffset,
 } from './utils/syncOffsetStorage'
-import { formatTime, getProgressPercent } from './utils/time'
 import {
   countValidTranslations,
   loadShowTranslation,
@@ -221,8 +242,11 @@ export function App() {
   const [recordingEffectId, setRecordingEffectId] = useState<RecordingEffectId>(
     loadRecordingEffectId,
   )
-  const [isRecordingEffectMenuOpen, setIsRecordingEffectMenuOpen] =
-    useState(false)
+  const [visualizerStyleId, setVisualizerStyleId] =
+    useState<VisualizerStyleId>(loadVisualizerStyleId)
+  const [seekBarStyleId, setSeekBarStyleId] =
+    useState<SeekBarStyleId>(loadSeekBarStyleId)
+  const [isRecordingMenuOpen, setIsRecordingMenuOpen] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(() =>
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false,
   )
@@ -271,6 +295,7 @@ export function App() {
   const previousVolumeRef = useRef(DEFAULT_VOLUME)
   const recordingHideTimerRef = useRef<number | null>(null)
   const lastPointerPosRef = useRef<{ x: number; y: number } | null>(null)
+  const openRecordingMenusRef = useRef<Set<string>>(new Set())
   const recordingEffectMenuOpenRef = useRef(false)
   const fadeRafRef = useRef<number | null>(null)
   const fadeTokenRef = useRef(0)
@@ -388,8 +413,8 @@ export function App() {
   }, [activeTabId])
 
   useEffect(() => {
-    recordingEffectMenuOpenRef.current = isRecordingEffectMenuOpen
-  }, [isRecordingEffectMenuOpen])
+    recordingEffectMenuOpenRef.current = isRecordingMenuOpen
+  }, [isRecordingMenuOpen])
 
   useEffect(() => {
     saveSessionTabs(tabs, activeTabId)
@@ -468,6 +493,19 @@ export function App() {
     },
     [],
   )
+
+  const handleSelectVisualizerStyle = useCallback(
+    (nextId: VisualizerStyleId) => {
+      setVisualizerStyleId(nextId)
+      saveVisualizerStyleId(nextId)
+    },
+    [],
+  )
+
+  const handleSelectSeekBarStyle = useCallback((nextId: SeekBarStyleId) => {
+    setSeekBarStyleId(nextId)
+    saveSeekBarStyleId(nextId)
+  }, [])
 
   const handleSetShowTranslation = useCallback((next: boolean) => {
     setShowTranslation(next)
@@ -670,11 +708,18 @@ export function App() {
     }, RECORDING_CONTROLS_HIDE_DELAY_MS)
   }, [clearRecordingHideTimer])
 
-  const handleRecordingEffectMenuOpenChange = useCallback(
-    (isOpen: boolean) => {
-      setIsRecordingEffectMenuOpen(isOpen)
-      recordingEffectMenuOpenRef.current = isOpen
+  const handleRecordingMenuOpenChange = useCallback(
+    (menuId: string, isOpen: boolean) => {
+      const openMenus = openRecordingMenusRef.current
       if (isOpen) {
+        openMenus.add(menuId)
+      } else {
+        openMenus.delete(menuId)
+      }
+      const anyOpen = openMenus.size > 0
+      setIsRecordingMenuOpen(anyOpen)
+      recordingEffectMenuOpenRef.current = anyOpen
+      if (anyOpen) {
         clearRecordingHideTimer()
         setShowRecordingControls(true)
       } else {
@@ -693,7 +738,7 @@ export function App() {
   }, [isRecordingMode, clearRecordingHideTimer])
 
   const areRecordingControlsVisible =
-    isRecordingMode && (showRecordingControls || isRecordingEffectMenuOpen)
+    isRecordingMode && (showRecordingControls || isRecordingMenuOpen)
 
   // Clean up all in-flight fetches and session blob URLs on unmount only
   useEffect(() => {
@@ -1737,7 +1782,9 @@ export function App() {
       ) {
         event.preventDefault()
         clearRecordingHideTimer()
-        setIsRecordingEffectMenuOpen(false)
+        openRecordingMenusRef.current.clear()
+        recordingEffectMenuOpenRef.current = false
+        setIsRecordingMenuOpen(false)
         setShowRecordingControls(false)
         setIsRecordingMode((prev) => {
           const next = !prev
@@ -1756,7 +1803,9 @@ export function App() {
       ) {
         event.preventDefault()
         clearRecordingHideTimer()
-        setIsRecordingEffectMenuOpen(false)
+        openRecordingMenusRef.current.clear()
+        recordingEffectMenuOpenRef.current = false
+        setIsRecordingMenuOpen(false)
         setShowRecordingControls(false)
         setIsRecordingMode(false)
       }
@@ -1767,13 +1816,6 @@ export function App() {
   }, [clearRecordingHideTimer])
 
   const displayTitle = getTabDisplayTitle(activeTab)
-  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0
-  const safeCurrentTime =
-    safeDuration > 0 ? Math.max(0, Math.min(safeDuration, currentTime)) : 0
-  const recordingProgressPercent = getProgressPercent(
-    safeCurrentTime,
-    safeDuration,
-  )
   const searchInitialQuery = useMemo(
     () => buildDefaultSearchQuery(lyrics.title, lyrics.artist, audioFileName),
     [lyrics.title, lyrics.artist, audioFileName],
@@ -2011,7 +2053,7 @@ export function App() {
               'ld-recording-shell relative z-10 flex items-center justify-center',
               aspectRatio === '16:9'
                 ? 'ld-recording-shell--landscape aspect-video'
-                : 'aspect-[9/16]',
+                : 'ld-recording-shell--portrait aspect-[9/16]',
             ].join(' ')}
             style={{
               width:
@@ -2130,7 +2172,39 @@ export function App() {
               <RecordingEffectSelector
                 activeEffectId={recordingEffectId}
                 onSelectEffect={handleSelectRecordingEffect}
-                onOpenChange={handleRecordingEffectMenuOpenChange}
+                onOpenChange={(isOpen) =>
+                  handleRecordingMenuOpenChange('effect', isOpen)
+                }
+              />
+
+              <StylePickerPopover
+                title="Estilo de onda"
+                ariaLabel="Estilo de onda"
+                options={VISUALIZER_STYLES}
+                selectedId={visualizerStyleId}
+                icon={<AudioLines className="h-3 w-3" />}
+                onSelect={handleSelectVisualizerStyle}
+                onOpenChange={(isOpen) =>
+                  handleRecordingMenuOpenChange('wave', isOpen)
+                }
+                compact
+                hideCompactLabel={aspectRatio === '9:16'}
+                align="right"
+              />
+
+              <StylePickerPopover
+                title="Estilo de barra"
+                ariaLabel="Estilo de barra"
+                options={SEEKBAR_STYLES}
+                selectedId={seekBarStyleId}
+                icon={<SlidersHorizontal className="h-3 w-3" />}
+                onSelect={handleSelectSeekBarStyle}
+                onOpenChange={(isOpen) =>
+                  handleRecordingMenuOpenChange('bar', isOpen)
+                }
+                compact
+                hideCompactLabel={aspectRatio === '9:16'}
+                align="right"
               />
 
               <span
@@ -2172,7 +2246,8 @@ export function App() {
               <button
                 type="button"
                 onClick={() => {
-                  setIsRecordingEffectMenuOpen(false)
+                  openRecordingMenusRef.current.clear()
+                  setIsRecordingMenuOpen(false)
                   recordingEffectMenuOpenRef.current = false
                   clearRecordingHideTimer()
                   setShowRecordingControls(false)
@@ -2232,32 +2307,15 @@ export function App() {
                         )}
                       </div>
 
-                      <div className="w-full shrink-0 space-y-1.5">
-                        <div
-                          role="progressbar"
-                          aria-label="Progreso de reproducción"
-                          aria-valuemin={0}
-                          aria-valuemax={Math.round(safeDuration)}
-                          aria-valuenow={Math.round(safeCurrentTime)}
-                          aria-valuetext={`${formatTime(safeCurrentTime)} de ${formatTime(safeDuration)}`}
-                          className="relative h-1 w-full rounded-full bg-slate-300/65 dark:bg-[#2b2b2b]"
-                        >
-                          <div
-                            className="h-full rounded-full bg-slate-600/80 dark:bg-[#d4d4d4]/85"
-                            style={{ width: `${recordingProgressPercent}%` }}
-                          />
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.2)] dark:bg-[#e5e5e5] dark:shadow-[0_1px_2px_rgba(0,0,0,0.5)]"
-                            style={{
-                              left: `clamp(4px, ${recordingProgressPercent}%, calc(100% - 4px))`,
-                            }}
-                          />
-                        </div>
-                        <div className="mono-code flex items-center justify-between text-[10.5px] leading-none tabular-nums text-slate-500 dark:text-[#8c8c8c]">
-                          <span>{formatTime(safeCurrentTime)}</span>
-                          <span>{formatTime(safeDuration)}</span>
-                        </div>
+                      <div className="w-full shrink-0">
+                        <SeekBar
+                          compact
+                          styleId={seekBarStyleId}
+                          currentTime={currentTime}
+                          duration={duration}
+                          bufferedPercent={isDemo ? 100 : bufferedPercent}
+                          onSeek={seekTo}
+                        />
                       </div>
 
                       <div className="w-full shrink-0">
@@ -2267,6 +2325,7 @@ export function App() {
                           isDemo={isDemo}
                           isDark={isDark}
                           accentRgb={ambientRgb}
+                          styleId={visualizerStyleId}
                           onEnergyChange={handleEnergyChange}
                           className="ld-recording-viz h-12"
                         />
@@ -2340,13 +2399,22 @@ export function App() {
                     fillHeight
                   />
 
-                  <div className="shrink-0 px-2 py-1">
+                  <div className="shrink-0 space-y-2 px-2 py-1">
+                    <SeekBar
+                      compact
+                      styleId={seekBarStyleId}
+                      currentTime={currentTime}
+                      duration={duration}
+                      bufferedPercent={isDemo ? 100 : bufferedPercent}
+                      onSeek={seekTo}
+                    />
                     <VisualizerCanvas
                       audioRef={audioRef}
                       isPlaying={isPlaying}
                       isDemo={isDemo}
                       isDark={isDark}
                       accentRgb={ambientRgb}
+                      styleId={visualizerStyleId}
                       onEnergyChange={handleEnergyChange}
                       className="h-12"
                     />
@@ -2396,6 +2464,7 @@ export function App() {
                     isDemo={isDemo}
                     isDark={isDark}
                     accentRgb={ambientRgb}
+                    styleId={visualizerStyleId}
                     onEnergyChange={handleEnergyChange}
                     className="ld-workspace-viz h-11"
                   />
@@ -2429,6 +2498,8 @@ export function App() {
                       isMuted={isMuted}
                       mode={mode}
                       isSyncEditorOpen={isSyncEditorOpen}
+                      visualizerStyleId={visualizerStyleId}
+                      seekBarStyleId={seekBarStyleId}
                       onTogglePlay={togglePlay}
                       onSeek={seekTo}
                       onVolumeChange={handleVolumeChange}
@@ -2446,8 +2517,11 @@ export function App() {
                         setHasOpenedSyncEditor(true)
                         setIsSyncEditorOpen((prev) => !prev)
                       }}
+                      onSelectVisualizerStyle={handleSelectVisualizerStyle}
+                      onSelectSeekBarStyle={handleSelectSeekBarStyle}
                       onEnterRecordingMode={() => {
-                        setIsRecordingEffectMenuOpen(false)
+                        openRecordingMenusRef.current.clear()
+                        setIsRecordingMenuOpen(false)
                         recordingEffectMenuOpenRef.current = false
                         clearRecordingHideTimer()
                         setShowRecordingControls(false)
@@ -2573,6 +2647,15 @@ export function App() {
                     : `Poster descargado: ${filename}`,
                   'success',
                   { id: 'poster-export', durationMs: 3600 },
+                )
+              }}
+              onVideoExported={(filename, usedCoverFallback) => {
+                pushToast(
+                  usedCoverFallback
+                    ? `Clip animado descargado: ${filename} (portada alternativa por CORS)`
+                    : `Clip animado descargado: ${filename}`,
+                  'success',
+                  { id: 'poster-video-export', durationMs: 4000 },
                 )
               }}
               onError={(message) => {

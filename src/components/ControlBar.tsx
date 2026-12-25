@@ -1,6 +1,7 @@
 import { useRef, type ChangeEvent, type CSSProperties } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
+  AudioLines,
   Clapperboard,
   Code2,
   FileText,
@@ -8,14 +9,24 @@ import {
   Pause,
   Play,
   Search,
+  SlidersHorizontal,
   Terminal,
   Timer,
   Volume1,
   Volume2,
   VolumeX,
 } from 'lucide-react'
+import {
+  SEEKBAR_STYLES,
+  type SeekBarStyleId,
+} from '../config/seekBarStyles'
+import {
+  VISUALIZER_STYLES,
+  type VisualizerStyleId,
+} from '../config/visualizerStyles'
 import type { LyricsStageMode } from './LyricsStage'
 import { SeekBar } from './SeekBar'
+import { StylePickerPopover } from './StylePickerPopover'
 import { getProgressPercent } from '../utils/time'
 
 export interface ControlBarProps {
@@ -27,6 +38,8 @@ export interface ControlBarProps {
   isMuted: boolean
   mode: LyricsStageMode
   isSyncEditorOpen: boolean
+  visualizerStyleId: VisualizerStyleId
+  seekBarStyleId: SeekBarStyleId
   embedded?: boolean
   onTogglePlay: () => void
   onSeek: (time: number) => void
@@ -37,6 +50,8 @@ export interface ControlBarProps {
   onOpenLyricsSearch: () => void
   onModeChange: (mode: LyricsStageMode) => void
   onToggleSyncEditor: () => void
+  onSelectVisualizerStyle: (id: VisualizerStyleId) => void
+  onSelectSeekBarStyle: (id: SeekBarStyleId) => void
   onEnterRecordingMode: () => void
 }
 
@@ -51,6 +66,8 @@ export function ControlBar({
   isMuted,
   mode,
   isSyncEditorOpen,
+  visualizerStyleId,
+  seekBarStyleId,
   embedded = false,
   onTogglePlay,
   onSeek,
@@ -61,6 +78,8 @@ export function ControlBar({
   onOpenLyricsSearch,
   onModeChange,
   onToggleSyncEditor,
+  onSelectVisualizerStyle,
+  onSelectSeekBarStyle,
   onEnterRecordingMode,
 }: ControlBarProps) {
   const audioInputRef = useRef<HTMLInputElement | null>(null)
@@ -120,6 +139,7 @@ export function ControlBar({
         currentTime={currentTime}
         duration={duration}
         bufferedPercent={bufferedPercent}
+        styleId={seekBarStyleId}
         onSeek={onSeek}
       />
 
@@ -319,6 +339,27 @@ export function ControlBar({
             <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Terminal</span>
           </button>
+        </div>
+
+        <div className="ld-ctrl-styles grid grid-cols-2 gap-1.5">
+          <StylePickerPopover
+            title="Estilo de onda"
+            ariaLabel="Estilo de onda"
+            options={VISUALIZER_STYLES}
+            selectedId={visualizerStyleId}
+            icon={<AudioLines className="h-3 w-3" />}
+            onSelect={onSelectVisualizerStyle}
+            align="left"
+          />
+          <StylePickerPopover
+            title="Estilo de barra"
+            ariaLabel="Estilo de barra"
+            options={SEEKBAR_STYLES}
+            selectedId={seekBarStyleId}
+            icon={<SlidersHorizontal className="h-3 w-3" />}
+            onSelect={onSelectSeekBarStyle}
+            align="right"
+          />
         </div>
       </div>
     </section>

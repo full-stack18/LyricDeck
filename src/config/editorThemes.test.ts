@@ -49,8 +49,10 @@ describe('editorThemes', () => {
       'dracula',
       'catppuccin-mocha',
       'monokai-pro',
+      'gambit-kinetic',
       'github-light',
       'solarized-light',
+      'gambit-light',
     ]) {
       expect(ids).toContain(requiredId)
     }
@@ -71,6 +73,28 @@ describe('editorThemes', () => {
     expect(matrix.cssVars['--editor-cursor']).toBe('#00ff41')
     expect(matrix.cssVars['--editor-output-prompt']).toBe('#00ff41')
     expect(matrix.cssVars['--editor-tab-accent']).toBe('#00ff41')
+  })
+
+  it('configures Gambit Kinetic (dark) and Gambit Light palettes accurately', () => {
+    const kinetic = getEditorTheme('gambit-kinetic')
+    expect(kinetic.tone).toBe('dark')
+    expect(kinetic.cssVars['--editor-bg']).toBe('#0b0710')
+    expect(kinetic.cssVars['--editor-header-bg']).toBe('#130c1c')
+    expect(kinetic.cssVars['--editor-keyword']).toBe('#ff2e93')
+    expect(kinetic.cssVars['--editor-identifier']).toBe('#b84dff')
+    expect(kinetic.cssVars['--editor-line-num-active']).toBe('#ff8bd1')
+    expect(kinetic.cssVars['--editor-cursor']).toBe('#ff2e93')
+    expect(kinetic.cssVars['--editor-output-prompt']).toBe('#ff2e93')
+
+    const light = getEditorTheme('gambit-light')
+    expect(light.tone).toBe('light')
+    expect(light.cssVars['--editor-bg']).toBe('#faf7fc')
+    expect(light.cssVars['--editor-header-bg']).toBe('#f1ebf5')
+    expect(light.cssVars['--editor-text']).toBe('#1f1429')
+    expect(light.cssVars['--editor-keyword']).toBe('#c81e70')
+    expect(light.cssVars['--editor-identifier']).toBe('#7e22ce')
+    expect(light.cssVars['--editor-cursor']).toBe('#c81e70')
+    expect(light.cssVars['--editor-output-prompt']).toBe('#c81e70')
   })
 
   it('falls back to the mode default for unknown or empty theme ids', () => {
