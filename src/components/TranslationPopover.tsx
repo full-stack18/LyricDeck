@@ -148,9 +148,9 @@ function TranslationDialog({
       transition={{ duration: 0.18, ease: UI_EASE }}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={stopGlobalPropagation}
-      className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200/90 bg-white/98 shadow-[0_28px_70px_-24px_rgba(15,23,42,0.34)] dark:border-[#2f2f2f] dark:bg-[#1b1b1b]/98 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_28px_72px_-20px_rgba(0,0,0,0.9)]"
+      className="ld-translation-dialog flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white/98 shadow-[0_28px_70px_-24px_rgba(15,23,42,0.34)] dark:border-[#2f2f2f] dark:bg-[#1b1b1b]/98 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_28px_72px_-20px_rgba(0,0,0,0.9)]"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3 dark:border-[#2b2b2b]">
+      <div className="ld-translation-header flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-3 dark:border-[#2b2b2b]">
         <div className="flex min-w-0 items-center gap-2">
           <Languages
             className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400"
@@ -179,7 +179,7 @@ function TranslationDialog({
         </button>
       </div>
 
-      <div className="space-y-3 p-4">
+      <div className="ld-translation-body flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-4 pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-[#d4d4d4]">
             <input
@@ -229,7 +229,7 @@ function TranslationDialog({
           </div>
         </div>
 
-        <div className="space-y-1.5">
+        <div className="flex min-h-0 flex-1 flex-col gap-1.5">
           <textarea
             ref={textareaRef}
             value={rawText}
@@ -237,10 +237,10 @@ function TranslationDialog({
             onKeyDown={stopGlobalPropagation}
             rows={8}
             placeholder={`Pega una traducción por línea (o contenido .lrc):\n${commentPrefix} Primer verso traducido\n${commentPrefix} Segundo verso traducido`}
-            className="lyrics-scroll mono-code min-h-[10rem] w-full resize-y rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 transition-[border-color,box-shadow] duration-150 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 dark:border-[#2b2b2b] dark:bg-[#141414] dark:text-[#d4d4d4] dark:placeholder:text-[#6e6e6e] dark:focus:border-sky-400/60 dark:focus:ring-sky-400/25"
+            className="ld-translation-textarea lyrics-scroll mono-code min-h-[10rem] w-full flex-1 resize-y rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 transition-[border-color,box-shadow] duration-150 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 dark:border-[#2b2b2b] dark:bg-[#141414] dark:text-[#d4d4d4] dark:placeholder:text-[#6e6e6e] dark:focus:border-sky-400/60 dark:focus:ring-sky-400/25"
           />
 
-          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-[#8c8c8c]">
+          <div className="flex shrink-0 items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-[#8c8c8c]">
             <span className="tabular-nums">
               {validCount} / {lyricLines.length} versos traducidos
             </span>
@@ -251,35 +251,35 @@ function TranslationDialog({
             )}
           </div>
         </div>
+      </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1">
+      <div className="ld-translation-footer flex shrink-0 items-center justify-between gap-2 px-4 pt-2 pb-4">
+        <button
+          type="button"
+          onClick={handleClear}
+          disabled={rawText.length === 0 && countValidTranslations(translations) === 0}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-[background-color,color,transform] duration-150 hover:bg-rose-50 hover:text-rose-700 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#2f2f2f] dark:bg-[#181818] dark:text-[#9a9a9a] dark:hover:bg-rose-500/12 dark:hover:text-rose-300"
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Limpiar</span>
+        </button>
+
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={handleClear}
-            disabled={rawText.length === 0 && countValidTranslations(translations) === 0}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-[background-color,color,transform] duration-150 hover:bg-rose-50 hover:text-rose-700 active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#2f2f2f] dark:bg-[#181818] dark:text-[#9a9a9a] dark:hover:bg-rose-500/12 dark:hover:text-rose-300"
+            onClick={onClose}
+            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-[background-color,transform] duration-150 hover:bg-slate-50 active:scale-[0.96] dark:border-[#303030] dark:bg-[#181818] dark:text-[#d4d4d4] dark:hover:bg-[#242424]"
           >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Limpiar</span>
+            Cancelar
           </button>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-[background-color,transform] duration-150 hover:bg-slate-50 active:scale-[0.96] dark:border-[#303030] dark:bg-[#181818] dark:text-[#d4d4d4] dark:hover:bg-[#242424]"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={handleApply}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition-[background-color,transform] duration-150 hover:bg-slate-800 active:scale-[0.96] dark:bg-[#e5e5e5] dark:text-[#121212] dark:hover:bg-white"
-            >
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Guardar</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleApply}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition-[background-color,transform] duration-150 hover:bg-slate-800 active:scale-[0.96] dark:bg-[#e5e5e5] dark:text-[#121212] dark:hover:bg-white"
+          >
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Guardar</span>
+          </button>
         </div>
       </div>
     </motion.div>
@@ -297,7 +297,7 @@ export function TranslationPopover(props: TranslationPopoverProps) {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16, ease: UI_EASE }}
           onClick={props.onClose}
-          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/35 px-4 pt-[12vh] backdrop-blur-[3px] sm:pt-[14vh] dark:bg-black/62"
+          className="ld-translation-backdrop fixed inset-0 z-50 flex items-start justify-center bg-slate-950/35 px-4 pt-[12vh] backdrop-blur-[3px] sm:pt-[14vh] dark:bg-black/62"
         >
           <TranslationDialog
             key={props.songKey ?? props.songTitle}

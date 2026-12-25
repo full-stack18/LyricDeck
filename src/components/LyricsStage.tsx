@@ -1,5 +1,7 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -8,6 +10,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Check,
   ChevronUp,
@@ -208,6 +211,15 @@ interface StatusBarPickerProps<T extends string> {
   triggerContent: React.ReactNode
   onSelect: (id: T) => void
   align?: 'left' | 'right'
+  themeStyle: CSSProperties
+  editorThemeId: EditorThemeId
+}
+
+interface PopoverPosition {
+  left: number
+  top?: number
+  bottom?: number
+  maxHeight: number
 }
 
 function StatusBarPicker<T extends string>({
@@ -218,47 +230,115 @@ function StatusBarPicker<T extends string>({
   triggerContent,
   onSelect,
   align = 'left',
+  themeStyle,
+  editorThemeId,
 }: StatusBarPickerProps<T>) {
   const [isOpen, setIsOpen] = useState(false)
-  const containerRef = useRef<HTMLDivElement | null>(null)
+  const [popoverPos, setPopoverPos] = useState<PopoverPosition | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
+
+  const closePopover = useCallback(() => {
+    setIsOpen(false)
+    setPopoverPos(null)
+  }, [])
+
+  const updatePopoverPosition = useCallback(() => {
+    const trigger = triggerRef.current
+    if (!trigger) return
+
+    const rect = trigger.getBoundingClientRect()
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+
+    if (rect.right < 0 || rect.left > vw || rect.bottom < 0 || rect.top > vh) {
+      closePopover()
+      return
+    }
+
+    const edgeGap = 8
+    const triggerGap = 6
+    const menuWidth = popoverRef.current?.offsetWidth || 168
+    const menuHeight = popoverRef.current?.offsetHeight || 220
+
+    const rawLeft = align === 'right' ? rect.right - menuWidth : rect.left
+    const maxLeft = Math.max(edgeGap, vw - menuWidth - edgeGap)
+    const left = Math.min(Math.max(edgeGap, rawLeft), maxLeft)
+
+    const spaceAbove = Math.max(0, rect.top - triggerGap - edgeGap)
+    const spaceBelow = Math.max(0, vh - rect.bottom - triggerGap - edgeGap)
+    const capHeight = Math.max(120, Math.round(vh * 0.6))
+
+    if (spaceAbove < Math.min(menuHeight, 140) && spaceBelow > spaceAbove) {
+      setPopoverPos({
+        left,
+        top: Math.max(edgeGap, rect.bottom + triggerGap),
+        maxHeight: Math.max(88, Math.min(capHeight, spaceBelow)),
+      })
+    } else {
+      setPopoverPos({
+        left,
+        bottom: Math.max(edgeGap, vh - rect.top + triggerGap),
+        maxHeight: Math.max(88, Math.min(capHeight, spaceAbove)),
+      })
+    }
+  }, [align, closePopover])
+
+  useLayoutEffect(() => {
+    if (!isOpen) return
+    updatePopoverPosition()
+  }, [isOpen, updatePopoverPosition])
 
   useEffect(() => {
     if (!isOpen) return
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (
-        containerRef.current &&
-        event.target instanceof Node &&
-        !containerRef.current.contains(event.target)
-      ) {
-        setIsOpen(false)
-      }
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (triggerRef.current?.contains(target)) return
+      if (popoverRef.current?.contains(target)) return
+      closePopover()
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        setIsOpen(false)
+        closePopover()
         triggerRef.current?.focus()
       }
     }
 
+    const handleViewportChange = () => {
+      updatePopoverPosition()
+    }
+
     document.addEventListener('pointerdown', handlePointerDown)
     window.addEventListener('keydown', handleKeyDown, true)
+    window.addEventListener('resize', handleViewportChange)
+    window.addEventListener('scroll', handleViewportChange, true)
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown, true)
+      window.removeEventListener('resize', handleViewportChange)
+      window.removeEventListener('scroll', handleViewportChange, true)
     }
-  }, [isOpen])
+  }, [closePopover, isOpen, updatePopoverPosition])
+
+  const openUpward = popoverPos?.top === undefined
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div className="relative shrink-0">
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => {
+          if (isOpen) {
+            closePopover()
+          } else {
+            setIsOpen(true)
+          }
+        }}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-label={ariaLabel}
@@ -277,85 +357,100 @@ function StatusBarPicker<T extends string>({
         />
       </button>
 
-      {isOpen && (
-        <div
-          style={{
-            backgroundColor: 'var(--editor-panel-bg)',
-            borderColor: 'var(--editor-border)',
-            color: 'var(--editor-text)',
-            transformOrigin: align === 'right' ? 'bottom right' : 'bottom left',
-          }}
-          className={[
-            'absolute bottom-full z-40 mb-1.5 min-w-[10.5rem] overflow-hidden rounded-xl border p-1 shadow-[0_14px_34px_-12px_rgba(0,0,0,0.45)] backdrop-blur-md',
-            align === 'right' ? 'right-0' : 'left-0',
-          ].join(' ')}
-        >
+      {isOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="px-2 pt-1 pb-1 text-[9.5px] font-semibold tracking-[0.06em] uppercase"
-            style={{ color: 'var(--editor-text-muted)' }}
+            ref={popoverRef}
+            data-editor-theme={editorThemeId}
+            style={{
+              ...themeStyle,
+              position: 'fixed',
+              left: popoverPos?.left ?? 0,
+              top: popoverPos?.top,
+              bottom: popoverPos?.bottom,
+              maxHeight: popoverPos?.maxHeight ?? '60dvh',
+              visibility: popoverPos ? 'visible' : 'hidden',
+              backgroundColor: 'var(--editor-panel-bg)',
+              borderColor: 'var(--editor-border)',
+              color: 'var(--editor-text)',
+              transformOrigin: openUpward
+                ? align === 'right'
+                  ? 'bottom right'
+                  : 'bottom left'
+                : align === 'right'
+                  ? 'top right'
+                  : 'top left',
+            }}
+            className="lyrics-scroll mono-code fixed z-[80] max-h-[60dvh] min-w-[10.5rem] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-xl border p-1 shadow-[0_14px_34px_-12px_rgba(0,0,0,0.45)] backdrop-blur-md"
           >
-            {label}
-          </div>
-          <ul role="listbox" aria-label={label} className="space-y-0.5">
-            {options.map((option) => {
-              const selected = option.id === selectedId
-              return (
-                <li key={option.id} role="none">
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    onClick={() => {
-                      onSelect(option.id)
-                      setIsOpen(false)
-                      triggerRef.current?.focus()
-                    }}
-                    className="editor-control-focus flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] transition-colors duration-120 hover:bg-black/6 dark:hover:bg-white/8"
-                    style={{
-                      backgroundColor: selected
-                        ? 'var(--editor-active-row-bg)'
-                        : undefined,
-                      color: selected
-                        ? 'var(--editor-tab-active-fg)'
-                        : 'var(--editor-text-secondary)',
-                    }}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      {option.prefix && (
-                        <span
-                          aria-hidden="true"
-                          className="w-3 shrink-0 text-center font-bold"
-                          style={{ color: 'var(--editor-cursor)' }}
-                        >
-                          {option.prefix}
-                        </span>
-                      )}
-                      <span className="truncate font-medium">{option.label}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      {option.meta && (
-                        <span
-                          className="text-[10px]"
-                          style={{ color: 'var(--editor-text-muted)' }}
-                        >
-                          {option.meta}
-                        </span>
-                      )}
-                      {selected && (
-                        <Check
-                          className="h-3 w-3 shrink-0"
-                          style={{ color: 'var(--editor-tab-accent)' }}
-                          aria-hidden="true"
-                        />
-                      )}
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      )}
+            <div
+              className="px-2 pt-1 pb-1 text-[9.5px] font-semibold tracking-[0.06em] uppercase"
+              style={{ color: 'var(--editor-text-muted)' }}
+            >
+              {label}
+            </div>
+            <ul role="listbox" aria-label={label} className="space-y-0.5">
+              {options.map((option) => {
+                const selected = option.id === selectedId
+                return (
+                  <li key={option.id} role="none">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      onClick={() => {
+                        onSelect(option.id)
+                        closePopover()
+                        triggerRef.current?.focus()
+                      }}
+                      className="editor-control-focus flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] transition-colors duration-120 hover:bg-black/6 dark:hover:bg-white/8"
+                      style={{
+                        backgroundColor: selected
+                          ? 'var(--editor-active-row-bg)'
+                          : undefined,
+                        color: selected
+                          ? 'var(--editor-tab-active-fg)'
+                          : 'var(--editor-text-secondary)',
+                      }}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        {option.prefix && (
+                          <span
+                            aria-hidden="true"
+                            className="w-3 shrink-0 text-center font-bold"
+                            style={{ color: 'var(--editor-cursor)' }}
+                          >
+                            {option.prefix}
+                          </span>
+                        )}
+                        <span className="truncate font-medium">{option.label}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {option.meta && (
+                          <span
+                            className="text-[10px]"
+                            style={{ color: 'var(--editor-text-muted)' }}
+                          >
+                            {option.meta}
+                          </span>
+                        )}
+                        {selected && (
+                          <Check
+                            className="h-3 w-3 shrink-0"
+                            style={{ color: 'var(--editor-tab-accent)' }}
+                            aria-hidden="true"
+                          />
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
@@ -565,6 +660,8 @@ export function LyricsStage({
   const prefersReducedMotion = usePrefersReducedMotion()
   const [panelTab, setPanelTab] = useState<IdePanelTab>('output')
   const [showShell, setShowShell] = useState<boolean>(loadShowShell)
+  const prevShowShellRef = useRef(showShell)
+  const prevPanelTabRef = useRef(panelTab)
   const [terminalEntries, setTerminalEntries] = useState<TerminalEntry[]>(() => [
     ...INITIAL_TERMINAL_ENTRIES,
   ])
@@ -617,12 +714,70 @@ export function LyricsStage({
   }, [activeIndex, mode, prefersReducedMotion])
 
   useEffect(() => {
+    const shellClosed = prevShowShellRef.current && !showShell
+    const panelTabChanged = prevPanelTabRef.current !== panelTab
+    prevShowShellRef.current = showShell
+    prevPanelTabRef.current = panelTab
+
+    if (mode === 'ide' && (shellClosed || panelTabChanged)) {
+      const rafId = window.requestAnimationFrame(() => {
+        const container = outputContainerRef.current
+        if (!container) return
+
+        const clampElementScroll = (el: HTMLElement | null): number => {
+          if (!el) return 0
+          const maxTop = Math.max(0, el.scrollHeight - el.clientHeight)
+          const clamped = Math.min(Math.max(0, el.scrollTop), maxTop)
+          if (el.scrollTop !== clamped) {
+            el.scrollTo({ top: clamped, behavior: 'instant' })
+          }
+          return maxTop
+        }
+
+        const parent = container.parentElement
+        if (parent) {
+          void parent.offsetHeight
+          clampElementScroll(parent)
+        }
+
+        void container.offsetHeight
+        const maxScrollTop = clampElementScroll(container)
+
+        if (panelTab === 'problems') {
+          if (container.scrollTop !== 0) {
+            container.scrollTo({ top: 0, behavior: 'instant' })
+          }
+          return
+        }
+
+        if (maxScrollTop <= 1) {
+          if (container.scrollTop !== 0) {
+            container.scrollTo({ top: 0, behavior: 'instant' })
+          }
+          return
+        }
+
+        container.scrollTo({
+          top: maxScrollTop,
+          behavior:
+            shellClosed || prefersReducedMotion ? 'instant' : 'smooth',
+        })
+      })
+
+      return () => window.cancelAnimationFrame(rafId)
+    }
+
     const container = outputContainerRef.current
     if (!container) return
     if (mode === 'ide' && panelTab !== 'output' && panelTab !== 'terminal') return
 
-    const maxScrollTop = container.scrollHeight - container.clientHeight
-    if (maxScrollTop <= 1) return
+    const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight)
+    if (maxScrollTop <= 1) {
+      if (container.scrollTop !== 0) {
+        container.scrollTo({ top: 0, behavior: 'instant' })
+      }
+      return
+    }
 
     container.scrollTo({
       top: maxScrollTop,
@@ -878,6 +1033,7 @@ export function LyricsStage({
           type="button"
           onClick={() => {
             shouldFocusShellRef.current = false
+            terminalInputRef.current?.blur()
             updateShowShell(false)
           }}
           aria-label="Ocultar consola de comandos"
@@ -1022,6 +1178,8 @@ export function LyricsStage({
             selectedId={activeLanguage.id}
             onSelect={onSelectLanguage}
             align="left"
+            themeStyle={themeStyle}
+            editorThemeId={activeTheme.id}
             triggerContent={
               <>
                 <span
@@ -1047,6 +1205,8 @@ export function LyricsStage({
             selectedId={activeCursor.id}
             onSelect={onSelectCursorStyle}
             align="left"
+            themeStyle={themeStyle}
+            editorThemeId={activeTheme.id}
             triggerContent={
               <>
                 <span
@@ -1778,6 +1938,9 @@ export function LyricsStage({
                 onClick={() => {
                   const next = !showShell
                   shouldFocusShellRef.current = next
+                  if (!next) {
+                    terminalInputRef.current?.blur()
+                  }
                   updateShowShell(next)
                 }}
                 aria-pressed={showShell}

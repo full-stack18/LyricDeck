@@ -93,6 +93,7 @@ export interface PosterCodeBlockInput {
   maxBodyH: number
   initialFontSize: number
   minFontSize: number
+  maxFontSize?: number
   isPortrait: boolean
   measureText: (
     text: string,
@@ -281,39 +282,119 @@ function formatQuotedLyric(text: string, showComma: boolean): string {
   return `"${text.replaceAll('"', '\\"')}"${showComma ? ',' : ''}`
 }
 
+function computePosterMaxFontSize(
+  initialFontSize: number,
+  minFontSize: number,
+  count: number,
+  firstLength: number,
+  isPortrait: boolean,
+  hasContext: boolean,
+  hasTranslation: boolean,
+): number {
+  let multiplier: number
+  if (count <= 1) {
+    if (firstLength > 90) {
+      multiplier = isPortrait ? 1.16 : 1.12
+    } else if (firstLength > 56) {
+      multiplier = isPortrait ? 1.38 : 1.32
+    } else if (hasContext || hasTranslation) {
+      multiplier = isPortrait ? 1.56 : 1.52
+    } else {
+      multiplier = isPortrait ? 1.68 : 1.7
+    }
+  } else if (count === 2) {
+    multiplier = isPortrait ? 1.48 : 1.42
+  } else if (count === 3) {
+    multiplier = isPortrait ? 1.34 : 1.28
+  } else if (count === 4) {
+    multiplier = isPortrait ? 1.22 : 1.16
+  } else {
+    multiplier = isPortrait ? 1.14 : 1.1
+  }
+
+  return Math.max(minFontSize, Math.round(initialFontSize * multiplier))
+}
+
 export function fitPosterCodeLayout(
   input: PosterCodeBlockInput,
 ): PosterCodeLayoutMetrics {
   const count = input.selectedLines.length
   const firstLength = input.selectedLines[0]?.text.length ?? 0
+  const hasContext = Boolean(input.prevLine || input.nextLine)
+  const hasTranslation = input.selectedLines.some((line) => Boolean(line.translation))
 
-  let startFontSize = input.initialFontSize
-  if (count === 1 && firstLength > 90) startFontSize -= 6
-  else if (count === 1 && firstLength > 56) startFontSize -= 3
-  else if (count >= 5) startFontSize -= 5
-  else if (count === 4) startFontSize -= 4
-  else if (count === 3) startFontSize -= 2
-
-  startFontSize = Math.max(input.minFontSize, Math.round(startFontSize))
+  const startFontSize =
+    input.maxFontSize !== undefined
+      ? Math.max(input.minFontSize, Math.round(input.maxFontSize))
+      : computePosterMaxFontSize(
+          input.initialFontSize,
+          input.minFontSize,
+          count,
+          firstLength,
+          input.isPortrait,
+          hasContext,
+          hasTranslation,
+        )
 
   const computeForSize = (codeFontSize: number): PosterCodeLayoutMetrics => {
     const isDense = count >= 4
-    const isMulti = count >= 2
+    const isSingle = count <= 1
+    const isDouble = count === 2
+    const isTriple = count === 3
+
     const lineH = Math.round(
-      codeFontSize * (isDense ? 1.36 : isMulti ? 1.44 : 1.54),
+      codeFontSize *
+        (isSingle
+          ? 1.62
+          : isDouble
+            ? 1.54
+            : isTriple
+              ? 1.46
+              : 1.36),
     )
-    const ctxFontSize = Math.max(9, Math.round(codeFontSize * 0.82))
-    const ctxLineH = Math.round(ctxFontSize * (isDense ? 1.32 : 1.44))
-    const openingH = Math.round(codeFontSize * 1.42) + (isDense ? 6 : 12)
-    const closingH = Math.round(codeFontSize * 1.3) + 4
-    const selectedGap = isDense
-      ? Math.round(codeFontSize * 0.34)
-      : isMulti
-        ? Math.round(codeFontSize * 0.44)
-        : 0
-    const translationGap = Math.max(2, Math.round(codeFontSize * 0.14))
-    const bandPadY = Math.max(8, Math.round(codeFontSize * (isDense ? 0.44 : 0.56)))
-    const contextGap = Math.max(6, Math.round(codeFontSize * (isDense ? 0.38 : 0.56)))
+    const ctxFontSize = Math.max(
+      9,
+      Math.round(
+        codeFontSize *
+          (isSingle ? 0.76 : isDouble ? 0.78 : isTriple ? 0.8 : 0.82),
+      ),
+    )
+    const ctxLineH = Math.round(
+      ctxFontSize * (isDense ? 1.32 : isTriple ? 1.4 : isDouble ? 1.44 : 1.46),
+    )
+    const closingH = Math.max(
+      12,
+      Math.round(codeFontSize * 1.16),
+    )
+    const contextGap = Math.max(
+      6,
+      Math.round(
+        codeFontSize *
+          (isSingle ? 0.56 : isDouble ? 0.5 : isTriple ? 0.44 : 0.34),
+      ),
+    )
+    const openingGap = input.prevLine
+      ? Math.max(4, Math.round(codeFontSize * (isDense ? 0.22 : 0.36)))
+      : contextGap
+    const openingH = closingH + openingGap
+    const selectedGap = isSingle
+      ? 0
+      : isDouble
+        ? Math.round(codeFontSize * 0.46)
+        : isTriple
+          ? Math.round(codeFontSize * 0.4)
+          : Math.round(codeFontSize * 0.32)
+    const translationGap = Math.max(
+      2,
+      Math.round(codeFontSize * (isSingle ? 0.16 : 0.14)),
+    )
+    const bandPadY = Math.max(
+      8,
+      Math.round(
+        codeFontSize *
+          (isSingle ? 0.56 : isDouble ? 0.52 : isTriple ? 0.46 : 0.38),
+      ),
+    )
     const contextRowCap = count >= 3 ? 1 : input.isPortrait ? 2 : 1
 
     const selectedWrapped: PosterWrappedSelectedLine[] = input.selectedLines.map(
@@ -778,19 +859,35 @@ function drawCodeBody(
   const lineNumX = cardX + bodyPadX + numColW
   const gutterLineX = lineNumX + 14
   const codeX = gutterLineX + 16
-  const contentStartY =
-    bodyTop +
-    Math.max(
-      bodyPadY,
-      Math.round((bodyHeight - metrics.totalContentH) / 2),
-    )
+  const contentStartY = bodyTop + bodyPadY
 
   // Vertical gutter separator
+  const gutterInset = Math.min(18, Math.round(bodyPadY * 0.6))
   ctx.fillStyle = vars['--editor-border-subtle']
-  ctx.fillRect(gutterLineX, bodyTop + 18, 1, Math.max(0, bodyHeight - 36))
+  ctx.fillRect(gutterLineX, bodyTop + gutterInset, 1, Math.max(0, bodyHeight - gutterInset * 2))
 
   const lineNumFontSize = Math.max(9, Math.round(metrics.codeFontSize * 0.72))
-  const tokenFontSize = Math.max(9, Math.round(metrics.codeFontSize * 0.88))
+  const rawTokenFontSize = Math.max(9, Math.round(metrics.codeFontSize * 0.88))
+  const measureTokenLineWidth = (
+    tokens: readonly LanguageToken[],
+    size: number,
+  ) => {
+    let totalW = 0
+    for (const token of tokens) {
+      ctx.font = `${token.kind === 'keyword' ? 600 : 500} ${size}px ${MONO_FONT_STACK}`
+      totalW += ctx.measureText(token.text).width
+    }
+    return totalW
+  }
+  const maxTokenW = Math.max(80, cardX + cardW - bodyPadX - codeX)
+  const widestTokenW = Math.max(
+    measureTokenLineWidth(editorLanguage.openingTokens, rawTokenFontSize),
+    measureTokenLineWidth(editorLanguage.closingTokens, rawTokenFontSize),
+  )
+  const tokenFontSize =
+    widestTokenW > maxTokenW
+      ? Math.max(9, Math.floor((rawTokenFontSize * maxTokenW) / widestTokenW))
+      : rawTokenFontSize
 
   ctx.textBaseline = 'top'
 
@@ -808,10 +905,11 @@ function drawCodeBody(
   let y = contentStartY
 
   // Line 1: opening syntax
-  const openingTextY = y + Math.round((metrics.codeFontSize * 1.42 - tokenFontSize) * 0.45)
+  const edgeRowH = metrics.closingH
+  const openingTextY = y + Math.round((edgeRowH - tokenFontSize) / 2)
   drawLineNumber(
     1,
-    y + Math.round((metrics.codeFontSize * 1.42 - lineNumFontSize) * 0.45),
+    y + Math.round((edgeRowH - lineNumFontSize) / 2),
     false,
   )
   drawTokenLine(
@@ -934,14 +1032,14 @@ function drawCodeBody(
   y += metrics.contextGap
   drawLineNumber(
     closingLineNumber,
-    y + Math.round((metrics.codeFontSize * 1.3 - lineNumFontSize) * 0.45),
+    y + Math.round((edgeRowH - lineNumFontSize) / 2),
     false,
   )
   drawTokenLine(
     ctx,
     editorLanguage.closingTokens,
     codeX,
-    y + Math.round((metrics.codeFontSize * 1.3 - tokenFontSize) * 0.45),
+    y + Math.round((edgeRowH - tokenFontSize) / 2),
     vars,
     tokenFontSize,
     0.9,
@@ -1000,13 +1098,28 @@ function renderClassicPoster(
   const headerH = isPortrait ? 62 : 48
   const footerH = isPortrait ? 128 : 92
   const bodyPadX = isPortrait ? 42 : 34
-  const bodyPadY = isPortrait ? 42 : 24
+  const bodyPadY = isPortrait ? 34 : 24
   const maxCardH = height - outerPadY * 2
   const maxBodyH = maxCardH - headerH - footerH - bodyPadY * 2
 
   const indentX = isPortrait ? 16 : 14
+  const initialFontSize = isPortrait ? 31 : 25
+  const minFontSize = isPortrait ? 15 : 13
+  const hasContext = Boolean(prepared.prevLine || prepared.nextLine)
+  const hasTranslation = prepared.selectedLines.some((line) =>
+    Boolean(line.translation),
+  )
+  const maxFontSize = computePosterMaxFontSize(
+    initialFontSize,
+    minFontSize,
+    prepared.selectedLines.length,
+    prepared.selectedLines[0]?.text.length ?? 0,
+    isPortrait,
+    hasContext,
+    hasTranslation,
+  )
   const numColReserve =
-    Math.max(30, prepared.lineNumDigits * 18) + 30
+    Math.max(30, prepared.lineNumDigits * Math.round(maxFontSize * 0.56)) + 30
   const textMaxW = cardW - bodyPadX * 2 - numColReserve - indentX - 8
 
   const metrics = fitPosterCodeLayout({
@@ -1016,18 +1129,18 @@ function renderClassicPoster(
     commentPrefix: options.editorLanguage.commentPrefix,
     textMaxW,
     maxBodyH,
-    initialFontSize: isPortrait ? 31 : 25,
-    minFontSize: isPortrait ? 15 : 13,
+    initialFontSize,
+    minFontSize,
+    maxFontSize,
     isPortrait,
     measureText: (text, weight, size, italic) =>
       measureCanvasText(ctx, text, weight, size, italic),
   })
 
-  const desiredCardH = Math.max(
-    isPortrait ? 560 : 400,
-    Math.min(maxCardH, headerH + bodyPadY * 2 + metrics.totalContentH + footerH),
+  const cardH = Math.min(
+    maxCardH,
+    headerH + bodyPadY * 2 + metrics.totalContentH + footerH,
   )
-  const cardH = desiredCardH
   const cardY = Math.round((height - cardH) / 2)
   const cardRadius = isPortrait ? 28 : 22
 
@@ -1155,18 +1268,35 @@ function renderSplitPoster(
     ? Math.round(totalContentW * 0.365)
     : Math.round(totalContentW * 0.33)
   const codeCardW = totalContentW - sidebarW - gap
-  const sidebarX = outerPadX
+  const totalPairW = sidebarW + gap + codeCardW
+  const sidebarX = Math.round((width - totalPairW) / 2)
   const codeCardX = sidebarX + sidebarW + gap
   const cardRadius = isPortrait ? 24 : 22
 
   const headerH = isPortrait ? 52 : 48
   const bodyPadX = isPortrait ? 28 : 32
-  const bodyPadY = isPortrait ? 30 : 26
+  const bodyPadY = isPortrait ? 34 : 24
   const maxStageH = height - outerPadY * 2
   const maxBodyH = maxStageH - headerH - bodyPadY * 2
 
   const indentX = isPortrait ? 12 : 14
-  const numColReserve = Math.max(28, prepared.lineNumDigits * 14) + 30
+  const initialFontSize = isPortrait ? 25 : 23
+  const minFontSize = isPortrait ? 13 : 12
+  const hasContext = Boolean(prepared.prevLine || prepared.nextLine)
+  const hasTranslation = prepared.selectedLines.some((line) =>
+    Boolean(line.translation),
+  )
+  const maxFontSize = computePosterMaxFontSize(
+    initialFontSize,
+    minFontSize,
+    prepared.selectedLines.length,
+    prepared.selectedLines[0]?.text.length ?? 0,
+    isPortrait,
+    hasContext,
+    hasTranslation,
+  )
+  const numColReserve =
+    Math.max(30, prepared.lineNumDigits * Math.round(maxFontSize * 0.56)) + 30
   const textMaxW = codeCardW - bodyPadX * 2 - numColReserve - indentX - 6
 
   const metrics = fitPosterCodeLayout({
@@ -1176,17 +1306,19 @@ function renderSplitPoster(
     commentPrefix: options.editorLanguage.commentPrefix,
     textMaxW,
     maxBodyH,
-    initialFontSize: isPortrait ? 25 : 23,
-    minFontSize: isPortrait ? 13 : 12,
+    initialFontSize,
+    minFontSize,
+    maxFontSize,
     isPortrait,
     measureText: (text, weight, size, italic) =>
       measureCanvasText(ctx, text, weight, size, italic),
   })
 
-  // Measure sidebar metadata so both panels share an intentional, balanced height
+  // Measure sidebar metadata tightly below the flush square cover
   const metaPadX = isPortrait ? 24 : 26
-  const metaPadTop = isPortrait ? 26 : 26
-  const metaPadBottom = isPortrait ? 28 : 26
+  const metaPadTop = isPortrait ? 22 : 20
+  const metaPadBottom = isPortrait ? 22 : 20
+  const artistGap = 8
   const metaMaxW = sidebarW - metaPadX * 2
   const titleFontSize = isPortrait ? 26 : 25
   const titleLineH = Math.round(titleFontSize * 1.24)
@@ -1209,15 +1341,17 @@ function renderSplitPoster(
   const sidebarMetaH =
     metaPadTop +
     titleRows.length * titleLineH +
-    (artistRows.length > 0 ? 10 + artistRows.length * artistLineH : 0) +
+    (artistRows.length > 0 ? artistGap + artistRows.length * artistLineH : 0) +
     metaPadBottom
 
   const naturalSidebarH = sidebarW + sidebarMetaH
-  const naturalCodeH = headerH + bodyPadY * 2 + metrics.totalContentH
-  const stageH = isPortrait
-    ? Math.max(naturalSidebarH, Math.min(maxStageH, naturalCodeH))
-    : maxStageH
-  const stageY = Math.round((height - stageH) / 2)
+  const sidebarH = Math.min(maxStageH, naturalSidebarH)
+  const codeCardH = Math.min(
+    maxStageH,
+    headerH + bodyPadY * 2 + metrics.totalContentH,
+  )
+  const sidebarY = Math.round((height - sidebarH) / 2)
+  const codeCardY = Math.round((height - codeCardH) / 2)
 
   // Left sidebar panel (flush square cover on top + prominent title & artist)
   ctx.save()
@@ -1226,22 +1360,22 @@ function renderSplitPoster(
     : 'rgba(15, 23, 42, 0.16)'
   ctx.shadowBlur = isPortrait ? 72 : 56
   ctx.shadowOffsetY = isPortrait ? 28 : 22
-  drawRoundedRect(ctx, sidebarX, stageY, sidebarW, stageH, cardRadius)
+  drawRoundedRect(ctx, sidebarX, sidebarY, sidebarW, sidebarH, cardRadius)
   ctx.fillStyle = vars['--editor-panel-bg']
   ctx.fill()
   ctx.restore()
 
   ctx.save()
-  drawRoundedRect(ctx, sidebarX, stageY, sidebarW, stageH, cardRadius)
+  drawRoundedRect(ctx, sidebarX, sidebarY, sidebarW, sidebarH, cardRadius)
   ctx.clip()
 
   // Subtle ambient wash below cover matching the dominant album color
   const sidebarGlow = ctx.createRadialGradient(
     sidebarX + sidebarW * 0.5,
-    stageY + sidebarW,
+    sidebarY + sidebarW,
     0,
     sidebarX + sidebarW * 0.5,
-    stageY + stageH * 0.85,
+    sidebarY + sidebarH * 0.85,
     sidebarW * 1.15,
   )
   sidebarGlow.addColorStop(
@@ -1250,15 +1384,15 @@ function renderSplitPoster(
   )
   sidebarGlow.addColorStop(1, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0)`)
   ctx.fillStyle = sidebarGlow
-  ctx.fillRect(sidebarX, stageY, sidebarW, stageH)
+  ctx.fillRect(sidebarX, sidebarY, sidebarW, sidebarH)
 
   // Cover flush with top, left, and right edges of sidebar
-  const coverH = Math.min(sidebarW, stageH - sidebarMetaH)
+  const coverH = Math.min(sidebarW, sidebarH - sidebarMetaH)
   drawCoverSurface(
     ctx,
     coverImage,
     sidebarX,
-    stageY,
+    sidebarY,
     sidebarW,
     Math.max(120, coverH),
     rgb.r,
@@ -1269,10 +1403,10 @@ function renderSplitPoster(
 
   // Hairline divider separating cover from metadata
   ctx.fillStyle = vars['--editor-border-subtle']
-  ctx.fillRect(sidebarX, stageY + Math.max(120, coverH), sidebarW, 1)
+  ctx.fillRect(sidebarX, sidebarY + Math.max(120, coverH), sidebarW, 1)
 
   // Title & Artist below cover
-  const metaStartY = stageY + Math.max(120, coverH) + metaPadTop
+  const metaStartY = sidebarY + Math.max(120, coverH) + metaPadTop
   const metaX = sidebarX + metaPadX
 
   ctx.textBaseline = 'top'
@@ -1288,7 +1422,7 @@ function renderSplitPoster(
   })
 
   if (artistRows.length > 0) {
-    const artistStartY = metaStartY + titleRows.length * titleLineH + 10
+    const artistStartY = metaStartY + titleRows.length * titleLineH + artistGap
     ctx.font = `400 ${artistFontSize}px ${SANS_FONT_STACK}`
     ctx.fillStyle = vars['--editor-text-muted']
     artistRows.forEach((row, idx) => {
@@ -1304,28 +1438,28 @@ function renderSplitPoster(
   ctx.textBaseline = 'alphabetic'
   ctx.restore()
 
-  drawCardFrame(ctx, sidebarX, stageY, sidebarW, stageH, cardRadius, isDarkTheme)
+  drawCardFrame(ctx, sidebarX, sidebarY, sidebarW, sidebarH, cardRadius, isDarkTheme)
 
-  // Right code editor window panel
+  // Right code editor window panel (exact fit to measured content)
   ctx.save()
   ctx.shadowColor = isDarkTheme
     ? 'rgba(0, 0, 0, 0.58)'
     : 'rgba(15, 23, 42, 0.18)'
   ctx.shadowBlur = isPortrait ? 80 : 60
   ctx.shadowOffsetY = isPortrait ? 30 : 22
-  drawRoundedRect(ctx, codeCardX, stageY, codeCardW, stageH, cardRadius)
+  drawRoundedRect(ctx, codeCardX, codeCardY, codeCardW, codeCardH, cardRadius)
   ctx.fillStyle = vars['--editor-bg']
   ctx.fill()
   ctx.restore()
 
   ctx.save()
-  drawRoundedRect(ctx, codeCardX, stageY, codeCardW, stageH, cardRadius)
+  drawRoundedRect(ctx, codeCardX, codeCardY, codeCardW, codeCardH, cardRadius)
   ctx.clip()
 
   drawEditorHeader(
     ctx,
     codeCardX,
-    stageY,
+    codeCardY,
     codeCardW,
     headerH,
     isPortrait,
@@ -1337,8 +1471,8 @@ function renderSplitPoster(
   drawCodeBody(ctx, {
     cardX: codeCardX,
     cardW: codeCardW,
-    bodyTop: stageY + headerH,
-    bodyHeight: stageH - headerH,
+    bodyTop: codeCardY + headerH,
+    bodyHeight: codeCardH - headerH,
     bodyPadX,
     bodyPadY,
     lineNumDigits: prepared.lineNumDigits,
@@ -1351,7 +1485,7 @@ function renderSplitPoster(
 
   ctx.restore()
 
-  drawCardFrame(ctx, codeCardX, stageY, codeCardW, stageH, cardRadius, isDarkTheme)
+  drawCardFrame(ctx, codeCardX, codeCardY, codeCardW, codeCardH, cardRadius, isDarkTheme)
 }
 
 export function renderPosterToCanvas(
