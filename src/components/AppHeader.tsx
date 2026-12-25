@@ -43,7 +43,7 @@ export function AppHeader({
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <div className="ld-app-header-actions flex shrink-0 items-center gap-2 sm:gap-3">
           <EditorThemeSelector
             activeTheme={editorTheme}
             onSelectTheme={onSelectEditorTheme}

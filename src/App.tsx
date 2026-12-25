@@ -1987,6 +1987,26 @@ export function App() {
         {isRecordingMode ? (
           <div
             key="recording-shell"
+            onMouseMove={(event) => {
+              const prev = lastPointerPosRef.current
+              if (
+                prev &&
+                prev.x === event.clientX &&
+                prev.y === event.clientY
+              ) {
+                return
+              }
+              lastPointerPosRef.current = {
+                x: event.clientX,
+                y: event.clientY,
+              }
+              revealRecordingControls()
+            }}
+            onMouseLeave={() => {
+              if (recordingEffectMenuOpenRef.current) return
+              lastPointerPosRef.current = null
+              hideRecordingControlsNow()
+            }}
             className={[
               'ld-recording-shell relative z-10 flex items-center justify-center',
               aspectRatio === '16:9'
@@ -2011,27 +2031,163 @@ export function App() {
             )}
 
             <div
-              key="recording"
-              onMouseMove={(event) => {
-                const prev = lastPointerPosRef.current
+              onFocus={(event) => {
                 if (
-                  prev &&
-                  prev.x === event.clientX &&
-                  prev.y === event.clientY
+                  event.target instanceof HTMLElement &&
+                  event.target.matches(':focus-visible')
                 ) {
-                  return
+                  revealRecordingControls()
                 }
-                lastPointerPosRef.current = {
-                  x: event.clientX,
-                  y: event.clientY,
+              }}
+              className={[
+                'ld-recording-controls absolute top-[calc(0.75rem+1px)] right-[calc(0.75rem+1px)] z-40 flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-lg backdrop-blur-md transition-[opacity,transform] duration-300 ease-[var(--ease-out)] sm:top-[calc(1rem+1px)] sm:right-[calc(1rem+1px)] dark:border-[#2b2b2b] dark:bg-[#181818]/95 dark:shadow-[0_12px_32px_-12px_rgba(0,0,0,0.85)]',
+                areRecordingControlsVisible
+                  ? 'pointer-events-auto translate-y-0 opacity-100'
+                  : 'pointer-events-none -translate-y-1 opacity-0',
+              ].join(' ')}
+            >
+              <div
+                role="group"
+                aria-label="Relación de aspecto del marco"
+                className="relative grid shrink-0 grid-cols-2 rounded-lg bg-slate-100 p-0.5 dark:bg-[#121212]"
+              >
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    lastPointerPosRef.current = {
+                      x: event.clientX,
+                      y: event.clientY,
+                    }
+                    event.currentTarget.blur()
+                    hideRecordingControlsNow()
+                    setAspectRatio('16:9')
+                  }}
+                  aria-pressed={aspectRatio === '16:9'}
+                  title="Formato horizontal 16:9"
+                  className={[
+                    'relative z-10 inline-flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:focus-visible:ring-sky-400/75',
+                    aspectRatio === '16:9'
+                      ? 'text-sky-800 dark:text-[#e5e5e5]'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-[#8c8c8c] dark:hover:text-[#d4d4d4]',
+                  ].join(' ')}
+                >
+                  {aspectRatio === '16:9' && (
+                    <motion.span
+                      layoutId="aspect-ratio-pill"
+                      transition={{
+                        type: 'spring',
+                        stiffness: 460,
+                        damping: 34,
+                      }}
+                      className="pointer-events-none absolute inset-0 -z-10 rounded-md bg-white shadow-xs dark:bg-[#2a2d2e] dark:shadow-[inset_0_0_0_1px_#3c3c3c]"
+                    />
+                  )}
+                  <Monitor className="h-3 w-3" aria-hidden="true" />
+                  <span>16:9</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    lastPointerPosRef.current = {
+                      x: event.clientX,
+                      y: event.clientY,
+                    }
+                    event.currentTarget.blur()
+                    hideRecordingControlsNow()
+                    setAspectRatio('9:16')
+                  }}
+                  aria-pressed={aspectRatio === '9:16'}
+                  title="Formato vertical 9:16"
+                  className={[
+                    'relative z-10 inline-flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:focus-visible:ring-sky-400/75',
+                    aspectRatio === '9:16'
+                      ? 'text-sky-800 dark:text-[#e5e5e5]'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-[#8c8c8c] dark:hover:text-[#d4d4d4]',
+                  ].join(' ')}
+                >
+                  {aspectRatio === '9:16' && (
+                    <motion.span
+                      layoutId="aspect-ratio-pill"
+                      transition={{
+                        type: 'spring',
+                        stiffness: 460,
+                        damping: 34,
+                      }}
+                      className="pointer-events-none absolute inset-0 -z-10 rounded-md bg-white shadow-xs dark:bg-[#2a2d2e] dark:shadow-[inset_0_0_0_1px_#3c3c3c]"
+                    />
+                  )}
+                  <Smartphone className="h-3 w-3" aria-hidden="true" />
+                  <span>9:16</span>
+                </button>
+              </div>
+
+              <span
+                className="h-4 w-px shrink-0 bg-slate-200 dark:bg-[#2b2b2b]"
+                aria-hidden="true"
+              />
+
+              <RecordingEffectSelector
+                activeEffectId={recordingEffectId}
+                onSelectEffect={handleSelectRecordingEffect}
+                onOpenChange={handleRecordingEffectMenuOpenChange}
+              />
+
+              <span
+                className="h-4 w-px shrink-0 bg-slate-200 dark:bg-[#2b2b2b]"
+                aria-hidden="true"
+              />
+
+              <button
+                type="button"
+                onClick={(event) => {
+                  lastPointerPosRef.current = {
+                    x: event.clientX,
+                    y: event.clientY,
+                  }
+                  event.currentTarget.blur()
+                  hideRecordingControlsNow()
+                  toggleFullscreen()
+                }}
+                aria-pressed={isFullscreen}
+                aria-label={
+                  isFullscreen
+                    ? 'Salir de pantalla completa'
+                    : 'Pantalla completa'
                 }
-                revealRecordingControls()
-              }}
-              onMouseLeave={() => {
-                if (recordingEffectMenuOpenRef.current) return
-                lastPointerPosRef.current = null
-                hideRecordingControlsNow()
-              }}
+                title={
+                  isFullscreen
+                    ? 'Salir de pantalla completa (F)'
+                    : 'Pantalla completa (F)'
+                }
+                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-slate-100 hover:text-slate-900 active:scale-[0.93] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:text-[#8c8c8c] dark:hover:bg-[#2a2d2e] dark:hover:text-[#e5e5e5] dark:focus-visible:ring-sky-400/75"
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRecordingEffectMenuOpen(false)
+                  recordingEffectMenuOpenRef.current = false
+                  clearRecordingHideTimer()
+                  setShowRecordingControls(false)
+                  setIsRecordingMode(false)
+                }}
+                aria-label="Salir del modo grabación"
+                title="Salir del modo grabación (Esc)"
+                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-slate-100 hover:text-slate-900 active:scale-[0.93] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:text-[#8c8c8c] dark:hover:bg-[#2a2d2e] dark:hover:text-[#e5e5e5] dark:focus-visible:ring-sky-400/75"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div
+              key="recording"
               className={[
                 'ld-recording-frame animate-recording-enter relative z-10 flex h-full w-full flex-col gap-3 overflow-hidden rounded-[24px] border bg-[#f8fafc] p-4 sm:gap-4 sm:p-5 dark:bg-[#141414]',
                 recordingFrameEffectClass,
@@ -2049,162 +2205,6 @@ export function App() {
                   className="recording-crt-overlay absolute inset-0 z-30 rounded-[24px]"
                 />
               )}
-
-              <div
-                onFocus={(event) => {
-                  if (
-                    event.target instanceof HTMLElement &&
-                    event.target.matches(':focus-visible')
-                  ) {
-                    revealRecordingControls()
-                  }
-                }}
-                className={[
-                  'ld-recording-controls absolute top-3 right-3 z-40 flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-lg backdrop-blur-md transition-[opacity,transform] duration-300 ease-[var(--ease-out)] sm:top-4 sm:right-4 dark:border-[#2b2b2b] dark:bg-[#181818]/95 dark:shadow-[0_12px_32px_-12px_rgba(0,0,0,0.85)]',
-                  areRecordingControlsVisible
-                    ? 'pointer-events-auto translate-y-0 opacity-100'
-                    : 'pointer-events-none -translate-y-1 opacity-0',
-                ].join(' ')}
-              >
-                <div
-                  role="group"
-                  aria-label="Relación de aspecto del marco"
-                  className="relative grid grid-cols-2 rounded-lg bg-slate-100 p-0.5 dark:bg-[#121212]"
-                >
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      lastPointerPosRef.current = {
-                        x: event.clientX,
-                        y: event.clientY,
-                      }
-                      event.currentTarget.blur()
-                      hideRecordingControlsNow()
-                      setAspectRatio('16:9')
-                    }}
-                    aria-pressed={aspectRatio === '16:9'}
-                    title="Formato horizontal 16:9"
-                    className={[
-                      'relative z-10 inline-flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:focus-visible:ring-sky-400/75',
-                      aspectRatio === '16:9'
-                        ? 'text-sky-800 dark:text-[#e5e5e5]'
-                        : 'text-slate-500 hover:text-slate-800 dark:text-[#8c8c8c] dark:hover:text-[#d4d4d4]',
-                    ].join(' ')}
-                  >
-                    {aspectRatio === '16:9' && (
-                      <motion.span
-                        layoutId="aspect-ratio-pill"
-                        transition={{
-                          type: 'spring',
-                          stiffness: 460,
-                          damping: 34,
-                        }}
-                        className="pointer-events-none absolute inset-0 -z-10 rounded-md bg-white shadow-xs dark:bg-[#2a2d2e] dark:shadow-[inset_0_0_0_1px_#3c3c3c]"
-                      />
-                    )}
-                    <Monitor className="h-3 w-3" aria-hidden="true" />
-                    <span>16:9</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      lastPointerPosRef.current = {
-                        x: event.clientX,
-                        y: event.clientY,
-                      }
-                      event.currentTarget.blur()
-                      hideRecordingControlsNow()
-                      setAspectRatio('9:16')
-                    }}
-                    aria-pressed={aspectRatio === '9:16'}
-                    title="Formato vertical 9:16"
-                    className={[
-                      'relative z-10 inline-flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors duration-150 ease-[var(--ease-out)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:focus-visible:ring-sky-400/75',
-                      aspectRatio === '9:16'
-                        ? 'text-sky-800 dark:text-[#e5e5e5]'
-                        : 'text-slate-500 hover:text-slate-800 dark:text-[#8c8c8c] dark:hover:text-[#d4d4d4]',
-                    ].join(' ')}
-                  >
-                    {aspectRatio === '9:16' && (
-                      <motion.span
-                        layoutId="aspect-ratio-pill"
-                        transition={{
-                          type: 'spring',
-                          stiffness: 460,
-                          damping: 34,
-                        }}
-                        className="pointer-events-none absolute inset-0 -z-10 rounded-md bg-white shadow-xs dark:bg-[#2a2d2e] dark:shadow-[inset_0_0_0_1px_#3c3c3c]"
-                      />
-                    )}
-                    <Smartphone className="h-3 w-3" aria-hidden="true" />
-                    <span>9:16</span>
-                  </button>
-                </div>
-
-                <span
-                  className="h-4 w-px bg-slate-200 dark:bg-[#2b2b2b]"
-                  aria-hidden="true"
-                />
-
-                <RecordingEffectSelector
-                  activeEffectId={recordingEffectId}
-                  onSelectEffect={handleSelectRecordingEffect}
-                  onOpenChange={handleRecordingEffectMenuOpenChange}
-                />
-
-                <span
-                  className="h-4 w-px bg-slate-200 dark:bg-[#2b2b2b]"
-                  aria-hidden="true"
-                />
-
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    lastPointerPosRef.current = {
-                      x: event.clientX,
-                      y: event.clientY,
-                    }
-                    event.currentTarget.blur()
-                    hideRecordingControlsNow()
-                    toggleFullscreen()
-                  }}
-                  aria-pressed={isFullscreen}
-                  aria-label={
-                    isFullscreen
-                      ? 'Salir de pantalla completa'
-                      : 'Pantalla completa'
-                  }
-                  title={
-                    isFullscreen
-                      ? 'Salir de pantalla completa (F)'
-                      : 'Pantalla completa (F)'
-                  }
-                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-slate-100 hover:text-slate-900 active:scale-[0.93] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:text-[#8c8c8c] dark:hover:bg-[#2a2d2e] dark:hover:text-[#e5e5e5] dark:focus-visible:ring-sky-400/75"
-                >
-                  {isFullscreen ? (
-                    <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsRecordingEffectMenuOpen(false)
-                    recordingEffectMenuOpenRef.current = false
-                    clearRecordingHideTimer()
-                    setShowRecordingControls(false)
-                    setIsRecordingMode(false)
-                  }}
-                  aria-label="Salir del modo grabación"
-                  title="Salir del modo grabación (Esc)"
-                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-[background-color,color,transform] duration-150 ease-[var(--ease-out)] hover:bg-slate-100 hover:text-slate-900 active:scale-[0.93] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:text-[#8c8c8c] dark:hover:bg-[#2a2d2e] dark:hover:text-[#e5e5e5] dark:focus-visible:ring-sky-400/75"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
 
               {aspectRatio === '16:9' ? (
                 <div className="ld-recording-split flex min-h-0 flex-1 items-stretch gap-4 sm:gap-5">
@@ -2370,12 +2370,12 @@ export function App() {
               onSelectEditorTheme={handleSelectEditorTheme}
             />
 
-            <div className="flex w-full flex-col gap-4 lg:h-[calc(100vh-7.5rem)] lg:min-h-[38rem] lg:max-h-[48rem] lg:flex-row lg:items-stretch">
+            <div className="ld-workspace-body flex w-full flex-col gap-4 lg:h-[calc(100vh-7.5rem)] lg:min-h-[38rem] lg:max-h-[48rem] lg:flex-row lg:items-stretch">
               <aside
                 aria-label="Panel del reproductor"
-                className="studio-surface flex w-full shrink-0 flex-col overflow-hidden rounded-[20px] lg:w-[22.5rem] xl:w-[24rem]"
+                className="ld-workspace-aside studio-surface flex w-full shrink-0 flex-col overflow-hidden rounded-[20px] lg:w-[22.5rem] xl:w-[24rem]"
               >
-                <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
+                <div className="ld-workspace-cover-wrap relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
                   <CoverArt
                     coverUrl={coverUrl}
                     title={displayTitle}
@@ -2385,11 +2385,11 @@ export function App() {
                     onSelectCover={handleCoverSelect}
                     onClearCover={handleClearCover}
                     onInvalidFile={handleInvalidCover}
-                    className="aspect-square w-full lg:h-full lg:aspect-auto"
+                    className="ld-workspace-cover aspect-square w-full lg:h-full lg:aspect-auto"
                   />
                 </div>
 
-                <div className="flex shrink-0 flex-col gap-2.5 p-3.5 pt-2.5 sm:px-4 sm:pb-4">
+                <div className="ld-workspace-player-info flex shrink-0 flex-col gap-2.5 p-3.5 pt-2.5 sm:px-4 sm:pb-4">
                   <VisualizerCanvas
                     audioRef={audioRef}
                     isPlaying={isPlaying}
@@ -2397,18 +2397,18 @@ export function App() {
                     isDark={isDark}
                     accentRgb={ambientRgb}
                     onEnergyChange={handleEnergyChange}
-                    className="h-11"
+                    className="ld-workspace-viz h-11"
                   />
 
-                  <div className="min-w-0 px-0.5">
-                    <h1 className="font-youtube text-[16px] leading-snug font-bold tracking-[-0.015em] text-slate-950 dark:text-[#e5e5e5]">
+                  <div className="ld-workspace-track min-w-0 px-0.5">
+                    <h1 className="ld-workspace-title font-youtube text-[16px] leading-snug font-bold tracking-[-0.015em] text-slate-950 dark:text-[#e5e5e5]">
                       <MarqueeText
                         text={displayTitle}
                         mode="hover"
                         title={displayTitle}
                       />
                     </h1>
-                    <p className="font-youtube mt-0.5 truncate text-xs font-normal text-slate-500 dark:text-[#8c8c8c]">
+                    <p className="ld-workspace-artist font-youtube mt-0.5 truncate text-xs font-normal text-slate-500 dark:text-[#8c8c8c]">
                       {lyrics.artist ??
                         (needsAudioReload
                           ? 'Recarga el .mp3 para reproducir'
@@ -2418,7 +2418,7 @@ export function App() {
                     </p>
                   </div>
 
-                  <div className="shrink-0">
+                  <div className="ld-workspace-controls shrink-0">
                     <ControlBar
                       embedded
                       isPlaying={isPlaying}

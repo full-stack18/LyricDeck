@@ -167,14 +167,14 @@ export function CoverArt({
           />
           <div
             className={[
-              'pointer-events-none absolute rounded-full border border-sky-300/18 transition-transform duration-700 ease-[var(--ease-out)]',
+              'ld-cover-ring pointer-events-none absolute rounded-full border border-sky-300/18 transition-transform duration-700 ease-[var(--ease-out)]',
               logoSize === 'compact' ? 'h-24 w-24' : 'h-44 w-44 sm:h-52 sm:w-52',
               isPlaying ? 'scale-105 border-sky-300/28' : 'scale-100',
             ].join(' ')}
           />
           <div
             className={[
-              'relative z-10 flex items-center justify-center bg-white/95 shadow-[0_18px_40px_-14px_rgba(14,165,233,0.55),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-white/80 transition-transform duration-300 ease-[var(--ease-out)]',
+              'ld-cover-badge relative z-10 flex items-center justify-center bg-white/95 shadow-[0_18px_40px_-14px_rgba(14,165,233,0.55),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-white/80 transition-transform duration-300 ease-[var(--ease-out)]',
               badgeClasses,
               isPlaying ? 'scale-[1.03]' : 'scale-100',
             ].join(' ')}
@@ -197,14 +197,14 @@ export function CoverArt({
       )}
 
       {interactive && onSelectCover && (
-        <div className="absolute right-2.5 bottom-2.5 z-10 flex items-center gap-1.5 opacity-95 transition-opacity duration-150 sm:opacity-0 sm:group-hover/cover:opacity-100 sm:focus-within:opacity-100">
+        <div className="ld-cover-actions absolute right-2.5 bottom-2.5 z-10 flex items-center gap-1.5 opacity-95 transition-opacity duration-150 sm:opacity-0 sm:group-hover/cover:opacity-100 sm:focus-within:opacity-100">
           {effectiveCoverUrl && onClearCover && (
             <button
               type="button"
               onClick={onClearCover}
               aria-label="Restablecer portada predeterminada"
               title="Quitar portada"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/20 bg-black/68 text-[#e5e5e5] shadow-lg backdrop-blur-md transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-black/88 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+              className="ld-cover-clear-btn inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/20 bg-black/68 text-[#e5e5e5] shadow-lg backdrop-blur-md transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-black/88 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -214,10 +214,10 @@ export function CoverArt({
             onClick={() => inputRef.current?.click()}
             aria-label={effectiveCoverUrl ? 'Cambiar imagen de portada' : 'Cargar imagen de portada'}
             title="Cargar portada (.jpg, .png, .webp)"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/20 bg-black/68 px-2.5 py-1.5 text-[11px] font-medium text-[#e5e5e5] shadow-lg backdrop-blur-md transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-black/88 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+            className="ld-cover-action-btn inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/20 bg-black/68 px-2.5 py-1.5 text-[11px] font-medium text-[#e5e5e5] shadow-lg backdrop-blur-md transition-[background-color,transform] duration-150 ease-[var(--ease-out)] hover:bg-black/88 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
           >
             <ImagePlus className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-            <span>Portada</span>
+            <span className="ld-cover-action-label">Portada</span>
           </button>
         </div>
       )}

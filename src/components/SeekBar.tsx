@@ -127,8 +127,8 @@ export function SeekBar({
     tooltipPercent !== null ? (tooltipPercent / 100) * safeDuration : 0
 
   return (
-    <div className="flex w-full items-center gap-2.5 sm:gap-3">
-      <span className="mono-code w-11 shrink-0 text-right text-[11px] font-medium tabular-nums text-slate-700 sm:text-xs dark:text-[#d4d4d4]">
+    <div className="ld-seekbar flex w-full items-center gap-2.5 sm:gap-3">
+      <span className="ld-seekbar-time mono-code w-11 shrink-0 text-right text-[11px] font-medium tabular-nums text-slate-700 sm:text-xs dark:text-[#d4d4d4]">
         {formatTime(isDragging ? tooltipTime : currentTime)}
       </span>
 
@@ -150,7 +150,7 @@ export function SeekBar({
         onPointerCancel={handlePointerUp}
         onKeyDown={handleKeyDown}
         className={[
-          'group relative flex h-7 min-w-0 flex-1 touch-none select-none items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:focus-visible:ring-sky-400/75',
+          'ld-seekbar-track group relative flex h-7 min-w-0 flex-1 touch-none select-none items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 dark:focus-visible:ring-sky-400/75',
           isDisabled
             ? 'cursor-not-allowed opacity-45'
             : isDragging
@@ -230,7 +230,7 @@ export function SeekBar({
         </div>
       </div>
 
-      <span className="mono-code w-11 shrink-0 text-[11px] tabular-nums text-slate-500 sm:text-xs dark:text-[#8c8c8c]">
+      <span className="ld-seekbar-time mono-code w-11 shrink-0 text-[11px] tabular-nums text-slate-500 sm:text-xs dark:text-[#8c8c8c]">
         {formatTime(safeDuration)}
       </span>
     </div>

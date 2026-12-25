@@ -83,7 +83,7 @@ export function RecordingEffectSelector({
           className="h-3 w-3 shrink-0 text-sky-600 dark:text-sky-400"
           aria-hidden="true"
         />
-        <span className="max-w-[5.75rem] truncate">{activeEffect.name}</span>
+        <span className="ld-recording-effect-label max-w-[5.75rem] truncate">{activeEffect.name}</span>
         <ChevronDown
           className={[
             'h-3 w-3 shrink-0 text-slate-400 transition-transform duration-150 ease-[var(--ease-out)] dark:text-[#7a7a7a]',
@@ -101,7 +101,7 @@ export function RecordingEffectSelector({
             exit={{ opacity: 0, y: -4, scale: 0.97 }}
             transition={{ duration: 0.15, ease: UI_EASE }}
             style={{ transformOrigin: 'top right' }}
-            className="absolute top-full right-0 z-50 mt-2 w-[14rem] overflow-hidden rounded-xl border border-slate-200/90 bg-white/98 p-1 shadow-[0_18px_38px_-14px_rgba(15,23,42,0.24)] backdrop-blur-md dark:border-[#303030] dark:bg-[#1a1a1a]/98 dark:shadow-[0_22px_48px_-14px_rgba(0,0,0,0.88)]"
+            className="ld-recording-effect-menu lyrics-scroll absolute top-full right-0 z-50 mt-2 w-[14rem] min-w-[200px] max-w-[92vw] max-h-[70dvh] overflow-y-auto overscroll-contain rounded-xl border border-slate-200/90 bg-white/98 p-1 shadow-[0_18px_38px_-14px_rgba(15,23,42,0.24)] backdrop-blur-md dark:border-[#303030] dark:bg-[#1a1a1a]/98 dark:shadow-[0_22px_48px_-14px_rgba(0,0,0,0.88)]"
           >
             <div className="px-2 pt-1 pb-1 text-[10px] font-semibold tracking-[0.06em] text-slate-400 uppercase dark:text-[#707070]">
               Efecto del marco
